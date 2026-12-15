@@ -33,6 +33,7 @@ Build and run:
 ```bash
 uv build
 uv run mssql-legacy-mcp
+uv run mssql-legacy-mcp-stdio
 ```
 
 ## Architecture
@@ -46,6 +47,10 @@ uv run mssql-legacy-mcp
 - `src/mssql_legacy_mcp/services/db_explorer_service.py`: read-only SQL validation,
   row-limit handling, and JSON-safe result serialization.
 - `src/mssql_legacy_mcp/mcp/db_tools.py`: the five MCP tools and `ToolError` mapping.
+- `src/mssql_legacy_mcp/wiring.py`: shared connection manager and service
+  construction for the HTTP and stdio entrypoints.
+- `src/mssql_legacy_mcp/stdio.py`: stdio transport entrypoint for local MCP
+  clients that launch the process themselves.
 - `src/mssql_legacy_mcp/main.py`: FastAPI application, `/health`, `/admin/*`, and
   FastMCP mounted at `/mcp`.
 - `tests/conftest.py`: fake `pymssql` fixtures. The test suite never needs a live
@@ -68,6 +73,8 @@ uv run mssql-legacy-mcp
 - `encryption` and `read_only_intent` are optional. When unset, do not change the
   existing `pymssql.connect` behavior.
 - Keep the MCP endpoint mounted exactly at `/mcp`.
+- Both transports must register the same five tools through `register_tools`; do
+  not duplicate tool logic or SQL policy in `stdio.py`.
 - Keep the five existing tools unless the user explicitly requests another one:
   `list_connections`, `reload_connections`, `list_tables`, `describe_table`,
   `run_query`.

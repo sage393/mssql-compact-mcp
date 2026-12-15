@@ -11,11 +11,9 @@ from fastmcp import FastMCP
 from fastmcp.utilities.lifespan import combine_lifespans
 
 from .core.config import Settings, get_settings
-from .core.connection_manager import ConnectionManager
 from .core.models import ConnectionSummary, ResetReport
 from .mcp.db_tools import register_tools
-from .repositories.sqlserver_repository import SqlServerRepository
-from .services.db_explorer_service import DbExplorerService
+from .wiring import build_service
 
 APP_VERSION = "0.1.0"
 
@@ -35,13 +33,7 @@ def create_app(
     else:
         factory = get_settings
     resolved_settings = settings if settings is not None else factory()
-    repository = SqlServerRepository()
-    manager = ConnectionManager(
-        settings=resolved_settings,
-        repository=repository,
-        settings_factory=factory,
-    )
-    service = DbExplorerService(manager=manager, repository=repository, settings=resolved_settings)
+    manager, service = build_service(resolved_settings, settings_factory=factory)
 
     mcp = FastMCP("mssql-legacy-mcp")
     register_tools(mcp, service)

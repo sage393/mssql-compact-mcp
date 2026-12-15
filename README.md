@@ -11,6 +11,8 @@ This is a conceptual/reference implementation focused on read-only exploration a
 - Explicit fields override values parsed from the URL.
 - Optional TLS with `encryption` (`default`, `off`, `request`, `require`).
 - Optional read-only intent for SQL Server 2012+ and Azure SQL.
+- Two transports: Streamable HTTP at `/mcp` and stdio for local MCP clients that
+  launch the server themselves.
 - Hot reload of `.env` and `connections.json` through `reload_connections` or `POST /admin/reload`.
 - Strict read-only SQL policy for every query, regardless of the profile's `readonly` flag.
 - Row limiting with `SET ROWCOUNT`, compatible with SQL Server 2000 (no `OFFSET/FETCH` or `ROW_NUMBER()`).
@@ -222,6 +224,24 @@ Endpoints:
 | `POST` | `/admin/reload` | Close connections and hot-reload `.env` and `connections.json`. |
 | `*` | `/mcp` | MCP Streamable HTTP endpoint. |
 
+### Stdio mode
+
+MCP clients that launch servers as child processes can use the stdio entrypoint
+instead of HTTP:
+
+```bash
+uv run mssql-legacy-mcp-stdio
+```
+
+The client speaks MCP over `stdin`/`stdout` and stops the process when it exits.
+Stdio mode does not start FastAPI, so `/health` and `/admin/*` are unavailable;
+use the MCP tools instead. Diagnostics are written to `stderr`, keeping `stdout`
+clean for the protocol.
+
+`.env` and `connections.json` are resolved relative to the process working
+directory. Start the process from the repository root, set `cwd` in the client
+configuration, or set `DB_CONFIG_PATH` to an absolute path.
+
 ### MCP client configuration
 
 Point an MCP client at the HTTP endpoint:
@@ -231,6 +251,76 @@ Point an MCP client at the HTTP endpoint:
   "mcpServers": {
     "mssql-legacy": {
       "url": "http://127.0.0.1:8000/mcp"
+    }
+  }
+}
+```
+
+#### OpenCode 2.x
+
+OpenCode V2 configures MCP servers under `mcp.servers`. Use a `local` server to
+let OpenCode start and stop the process itself:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "mssql_legacy": {
+        "type": "local",
+        "command": [
+          "uv", "run",
+          "--no-sync",
+          "--project", "C:\\mssql-legacy-mcp",
+          "mssql-legacy-mcp-stdio"
+        ],
+        "cwd": "C:\\mssql-legacy-mcp",
+        "protocol": "legacy",
+        "timeout": {
+          "startup": 30000,
+          "execution": 120000
+        }
+      }
+    }
+  }
+}
+```
+
+Or register it from the CLI:
+
+```bash
+opencode mcp add mssql_legacy -- uv run --no-sync --project /path/to/mssql-legacy-mcp mssql-legacy-mcp-stdio
+```
+
+Notes:
+
+- Run `uv sync` once beforehand. `--no-sync` prevents OpenCode from resolving
+  dependencies on every launch.
+- `--project` points to the checkout that contains `pyproject.toml`.
+- `cwd` lets `.env` and `connections.json` resolve. Alternatively set
+  `DB_CONFIG_PATH` in the server `environment` object.
+- `protocol: "legacy"` skips the `2026-07-28` probe; FastMCP currently answers
+  with the classic `initialize` handshake.
+- Use the absolute path to `uv`, or point `command` at
+  `.venv/Scripts/mssql-legacy-mcp-stdio.exe` on Windows, when OpenCode does not
+  inherit your shell `PATH`.
+- Add `"disabled": true` to keep the server configured without starting it, then
+  connect on demand from `/mcps`.
+- With stdio, OpenCode starts the process when it opens the session or directory
+  and stops it when the session closes. It does not start on the first tool call.
+
+To keep using the HTTP server instead, configure a `remote` server:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "mssql_legacy": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8000/mcp",
+        "oauth": false,
+        "protocol": "legacy"
+      }
     }
   }
 }
