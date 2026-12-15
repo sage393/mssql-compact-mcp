@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -36,6 +37,7 @@ from .models import (
 
 _ENV_VAR_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _ALLOWED_URL_SCHEMES = frozenset({"mssql", "mssql+pymssql"})
+logger = logging.getLogger(__name__)
 
 
 def _format_validation_error(error: ValidationError) -> str:
@@ -127,6 +129,9 @@ class ConnectionManager:
 
             known_error = self._profile_errors.get(connection_name)
             if known_error is not None:
+                logger.warning(
+                    "Connection profile '%s' is invalid: %s", connection_name, known_error
+                )
                 raise ProfileConfigurationError(known_error)
 
             raw_profile = self._raw_profiles.get(connection_name)
@@ -142,6 +147,9 @@ class ConnectionManager:
                         else str(exc)
                     )
                     self._profile_errors[connection_name] = message
+                    logger.warning(
+                        "Connection profile '%s' is invalid: %s", connection_name, message
+                    )
                     raise ProfileConfigurationError(message) from exc
                 self._resolved_profiles[connection_name] = profile
                 return profile
@@ -178,6 +186,14 @@ class ConnectionManager:
 
             statuses = [self._build_status(profile_name) for profile_name in self._raw_profiles]
 
+            logger.info(
+                "Reloaded configuration from %s: %d profiles, %d profile errors",
+                self._settings.db_config_path,
+                len(statuses),
+                sum(1 for status in statuses if status.status == "error"),
+            )
+            logger.debug("Closed %d cached connections", closed_connections)
+
             return ResetReport(
                 reloaded_at=datetime.now(UTC),
                 config_path=str(self._settings.db_config_path),
@@ -203,23 +219,27 @@ class ConnectionManager:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            self._config_errors.append(f"Configuration file not found: {path}")
+            message = f"Configuration file not found: {path}"
+            self._config_errors.append(message)
+            logger.error(message)
             return
         except OSError as exc:
-            self._config_errors.append(f"Could not read configuration file {path}: {exc}")
+            message = f"Could not read configuration file {path}: {exc}"
+            self._config_errors.append(message)
+            logger.error(message)
             return
         except json.JSONDecodeError as exc:
-            self._config_errors.append(
-                f"Invalid JSON in {path} at line {exc.lineno}, column {exc.colno}: {exc.msg}"
-            )
+            message = f"Invalid JSON in {path} at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+            self._config_errors.append(message)
+            logger.error(message)
             return
 
         try:
             document = ConnectionsDocument.model_validate(payload)
         except ValidationError as exc:
-            self._config_errors.append(
-                f"Invalid configuration in {path}: {_format_validation_error(exc)}"
-            )
+            message = f"Invalid configuration in {path}: {_format_validation_error(exc)}"
+            self._config_errors.append(message)
+            logger.error(message)
             return
 
         self._raw_profiles = document.connections
@@ -233,6 +253,7 @@ class ConnectionManager:
                     _format_validation_error(exc) if isinstance(exc, ValidationError) else str(exc)
                 )
                 self._profile_errors[profile_name] = message
+                logger.warning("Connection profile '%s' is invalid: %s", profile_name, message)
 
     def _resolve_profile(
         self, profile_name: str, config: ConnectionProfileConfig

@@ -39,6 +39,8 @@ uv run mssql-legacy-mcp-stdio
 ## Architecture
 
 - `src/mssql_legacy_mcp/core/config.py`: application settings and `.env` loading.
+- `src/mssql_legacy_mcp/core/logging.py`: log level, log file resolution, stderr
+  and rotating file handlers.
 - `src/mssql_legacy_mcp/core/models.py`: Pydantic models, TDS and encryption types.
 - `src/mssql_legacy_mcp/core/connection_manager.py`: profile loading, URL/field
   precedence, `${VAR}` interpolation, caching, and hot reload.
@@ -67,7 +69,7 @@ uv run mssql-legacy-mcp-stdio
 - Row limiting must use `SET ROWCOUNT`. Do not introduce `OFFSET/FETCH` or
   `ROW_NUMBER()`.
 - Never expose passwords or credential-bearing URLs through tools, logs, or
-  admin endpoints.
+  admin endpoints. Never log raw SQL text or row values either.
 - Allowed TDS versions: `4.2`, `5.0`, `7.0`, `7.1`, `7.2`, `7.3`, `7.4`.
   Default is `7.4`; SQL Server 2000 uses `7.1`. TDS 8.0 is not supported.
 - `encryption` and `read_only_intent` are optional. When unset, do not change the

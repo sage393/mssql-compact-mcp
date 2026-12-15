@@ -17,3 +17,6 @@ connections.json
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+
+# Server logs
+mssql-legacy-mcp.log*

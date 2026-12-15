@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fastmcp import FastMCP
@@ -9,6 +12,22 @@ from fastmcp.exceptions import ToolError
 
 from ..core.errors import MssqlLegacyError
 from ..services.db_explorer_service import DbExplorerService
+
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _tool_errors(tool_name: str) -> Iterator[None]:
+    """Translate domain errors into tool errors and log failures."""
+
+    try:
+        yield
+    except MssqlLegacyError as exc:
+        logger.warning("Tool '%s' failed: %s", tool_name, exc)
+        raise ToolError(str(exc)) from exc
+    except Exception:
+        logger.exception("Tool '%s' failed unexpectedly", tool_name)
+        raise
 
 
 def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
@@ -21,10 +40,8 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
         Passwords and credential-bearing URLs are never returned.
         """
 
-        try:
+        with _tool_errors("list_connections"):
             return [summary.model_dump(mode="json") for summary in service.list_connections()]
-        except MssqlLegacyError as exc:
-            raise ToolError(str(exc)) from exc
 
     @mcp.tool
     def reload_connections() -> dict[str, Any]:
@@ -34,10 +51,8 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
         configured profile.
         """
 
-        try:
+        with _tool_errors("reload_connections"):
             return service.reload_connections().model_dump(mode="json")
-        except MssqlLegacyError as exc:
-            raise ToolError(str(exc)) from exc
 
     @mcp.tool
     def list_tables(connection_name: str, schema: str = "dbo") -> list[dict[str, Any]]:
@@ -47,13 +62,11 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
         through 2025 and Azure SQL.
         """
 
-        try:
+        with _tool_errors("list_tables"):
             return [
                 table.model_dump(mode="json")
                 for table in service.list_tables(connection_name, schema)
             ]
-        except MssqlLegacyError as exc:
-            raise ToolError(str(exc)) from exc
 
     @mcp.tool
     def describe_table(
@@ -63,12 +76,10 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
     ) -> dict[str, Any]:
         """Describe columns, data types, nullability, and primary keys of a table."""
 
-        try:
+        with _tool_errors("describe_table"):
             return service.describe_table(connection_name, table_name, schema).model_dump(
                 mode="json"
             )
-        except MssqlLegacyError as exc:
-            raise ToolError(str(exc)) from exc
 
     @mcp.tool
     def run_query(
@@ -83,7 +94,5 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
         ``OFFSET/FETCH`` or ``ROW_NUMBER()``.
         """
 
-        try:
+        with _tool_errors("run_query"):
             return service.run_query(connection_name, sql, limit).model_dump(mode="json")
-        except MssqlLegacyError as exc:
-            raise ToolError(str(exc)) from exc

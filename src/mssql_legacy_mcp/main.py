@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -11,11 +12,13 @@ from fastmcp import FastMCP
 from fastmcp.utilities.lifespan import combine_lifespans
 
 from .core.config import Settings, get_settings
+from .core.logging import configure_logging
 from .core.models import ConnectionSummary, ResetReport
 from .mcp.db_tools import register_tools
 from .wiring import build_service
 
 APP_VERSION = "0.1.0"
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -89,8 +92,17 @@ app = create_app()
 def run() -> None:
     """Run the HTTP server using settings from the environment."""
 
-    settings: Settings = app.state.settings
-    uvicorn.run(app, host=settings.mcp_host, port=settings.mcp_port)
+    settings = get_settings()
+    configure_logging(settings)
+    logger.info(
+        "Starting MSSQL Legacy MCP %s over HTTP on %s:%s (config: %s)",
+        APP_VERSION,
+        settings.mcp_host,
+        settings.mcp_port,
+        settings.db_config_path,
+    )
+    application = create_app(settings=settings, settings_factory=get_settings)
+    uvicorn.run(application, host=settings.mcp_host, port=settings.mcp_port)
 
 
 if __name__ == "__main__":

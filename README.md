@@ -17,6 +17,7 @@ This is a conceptual/reference implementation focused on read-only exploration a
 - Strict read-only SQL policy for every query, regardless of the profile's `readonly` flag.
 - Row limiting with `SET ROWCOUNT`, compatible with SQL Server 2000 (no `OFFSET/FETCH` or `ROW_NUMBER()`).
 - Credential-free connection listings.
+- Persistent server log with a configurable level and file path.
 - Health and administration endpoints in FastAPI.
 
 ## Requirements
@@ -30,8 +31,13 @@ This is a conceptual/reference implementation focused on read-only exploration a
 ## Install
 
 ```bash
+git clone https://github.com/sage393/mssql_legacy_mcp.git
+cd mssql_legacy_mcp
 uv sync
 ```
+
+The repository directory uses underscores (`mssql_legacy_mcp`); the package and
+console scripts use hyphens (`mssql-legacy-mcp`).
 
 ## Configuration
 
@@ -51,6 +57,8 @@ cp .env.example .env
 | `MAX_LIMIT` | `1000` | Maximum accepted row limit. Larger values are clamped. |
 | `DEFAULT_LOGIN_TIMEOUT` | `15` | Login timeout in seconds when a profile does not set one. |
 | `DEFAULT_QUERY_TIMEOUT` | `30` | Query timeout in seconds when a profile does not set one. |
+| `LOG_LEVEL` | `WARNING` | Minimum server log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
+| `LOG_FILE` | `mssql-legacy-mcp.log` next to `DB_CONFIG_PATH` | Log file path. Relative paths resolve from the working directory. |
 
 ### 2. Connection profiles
 
@@ -235,8 +243,9 @@ uv run mssql-legacy-mcp-stdio
 
 The client speaks MCP over `stdin`/`stdout` and stops the process when it exits.
 Stdio mode does not start FastAPI, so `/health` and `/admin/*` are unavailable;
-use the MCP tools instead. Diagnostics are written to `stderr`, keeping `stdout`
-clean for the protocol.
+use the MCP tools instead. Diagnostics are written to `stderr` and to the log file
+described in [Logs and troubleshooting](#logs-and-troubleshooting), keeping
+`stdout` clean for the protocol.
 
 `.env` and `connections.json` are resolved relative to the process working
 directory. Start the process from the repository root, set `cwd` in the client
@@ -271,10 +280,10 @@ let OpenCode start and stop the process itself:
         "command": [
           "uv", "run",
           "--no-sync",
-          "--project", "C:\\mssql-legacy-mcp",
+          "--project", "C:\\mssql_legacy_mcp",
           "mssql-legacy-mcp-stdio"
         ],
-        "cwd": "C:\\mssql-legacy-mcp",
+        "cwd": "C:\\mssql_legacy_mcp",
         "protocol": "legacy",
         "timeout": {
           "startup": 30000,
@@ -289,7 +298,7 @@ let OpenCode start and stop the process itself:
 Or register it from the CLI:
 
 ```bash
-opencode mcp add mssql_legacy -- uv run --no-sync --project /path/to/mssql-legacy-mcp mssql-legacy-mcp-stdio
+opencode mcp add mssql_legacy -- uv run --no-sync --project /path/to/mssql_legacy_mcp mssql-legacy-mcp-stdio
 ```
 
 Notes:
@@ -306,6 +315,8 @@ Notes:
   inherit your shell `PATH`.
 - Add `"disabled": true` to keep the server configured without starting it, then
   connect on demand from `/mcps`.
+- `environment` can pass `LOG_LEVEL` and `LOG_FILE`. With the default settings,
+  the log is written inside `cwd`.
 - With stdio, OpenCode starts the process when it opens the session or directory
   and stops it when the session closes. It does not start on the first tool call.
 
@@ -325,6 +336,56 @@ To keep using the HTTP server instead, configure a `remote` server:
   }
 }
 ```
+
+### Logs and troubleshooting
+
+The server writes its own diagnostics to a rotating file. By default it is
+`mssql-legacy-mcp.log` next to `connections.json`:
+
+```text
+./mssql-legacy-mcp.log
+C:\mssql_legacy_mcp\mssql-legacy-mcp.log
+C:\ProgramData\mssql_legacy_mcp\mssql-legacy-mcp.log
+```
+
+Set `LOG_FILE` to use another path, and `LOG_LEVEL` to change verbosity. The
+default `WARNING` level keeps the file quiet until something fails. The file
+rotates at 5 MB with three backups.
+
+The log records:
+
+- profile configuration errors and missing or invalid configuration files;
+- connection, reconnection, and query failures;
+- tool errors, including unexpected exceptions with a traceback.
+
+It never records passwords, credential-bearing URLs, SQL text, or row values.
+
+Tail the log on Windows:
+
+```powershell
+Get-Content .\mssql-legacy-mcp.log -Tail 50 -Wait
+```
+
+On Linux or macOS:
+
+```bash
+tail -f mssql-legacy-mcp.log
+```
+
+Tool errors are also returned to the MCP client and appear in the conversation
+(for example, in OpenCode). For transport or handshake problems, inspect
+OpenCode's own log:
+
+```bash
+opencode debug paths log
+```
+
+That command prints the directory that contains `opencode.log` on any platform.
+
+The console script and the stdio entrypoint configure file logging. Starting
+`uvicorn mssql_legacy_mcp.main:app` directly only writes to the console; if you
+run the HTTP server as a Windows service, configure stdout/stderr redirection in
+NSSM or WinSW.
 
 ## MCP tools
 

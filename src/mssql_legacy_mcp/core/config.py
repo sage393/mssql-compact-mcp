@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     max_limit: int = Field(default=1000, ge=1)
     default_login_timeout: int = Field(default=15, ge=1)
     default_query_timeout: int = Field(default=30, ge=1)
+    log_level: str = "WARNING"
+    log_file: Path | None = None
 
 
 def get_settings() -> Settings:

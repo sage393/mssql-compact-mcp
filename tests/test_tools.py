@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 import pytest
 from fastmcp import FastMCP
@@ -48,3 +49,30 @@ def test_list_connections_tool_returns_safe_payload(
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert tools["list_connections"].fn() == []
+
+
+def test_tool_failure_is_logged_without_sql_text(
+    service: DbExplorerService,
+) -> None:
+    records: list[logging.LogRecord] = []
+
+    class CaptureHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = CaptureHandler()
+    package_logger = logging.getLogger("mssql_legacy_mcp")
+    package_logger.addHandler(handler)
+    try:
+        mcp = FastMCP("test")
+        register_tools(mcp, service)
+        tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+        with pytest.raises(ToolError, match="read-only"):
+            tools["run_query"].fn("legacy", "DELETE FROM users")
+    finally:
+        package_logger.removeHandler(handler)
+
+    messages = [record.getMessage() for record in records]
+    assert any("run_query" in message for message in messages)
+    assert all("DELETE" not in message for message in messages)

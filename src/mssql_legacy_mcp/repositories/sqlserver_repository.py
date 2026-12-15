@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Sequence
 from contextlib import suppress
@@ -11,6 +12,8 @@ import pymssql
 
 from ..core.errors import DatabaseError
 from ..core.models import ColumnInfo, ResolvedConnection, TableInfo
+
+logger = logging.getLogger(__name__)
 
 _TABLES_QUERY = """
 SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
@@ -69,6 +72,16 @@ class SqlServerRepository:
     def connect(self, profile: ResolvedConnection) -> Any:
         """Open a new pymssql connection for the given profile."""
 
+        logger.debug(
+            "Connecting to %s:%s/%s with TDS %s (encryption=%s, read_only_intent=%s)",
+            profile.host,
+            profile.port,
+            profile.database,
+            profile.tds_version,
+            profile.encryption,
+            profile.read_only_intent,
+        )
+
         kwargs: dict[str, Any] = {
             "server": profile.host,
             "port": str(profile.port),
@@ -108,6 +121,7 @@ class SqlServerRepository:
             try:
                 connection = self._get_connection(profile)
             except Exception as exc:
+                logger.error("Could not connect to profile '%s': %s", profile.name, exc)
                 raise DatabaseError(
                     f"Could not connect to profile '{profile.name}': {exc}"
                 ) from exc
@@ -115,18 +129,24 @@ class SqlServerRepository:
             try:
                 return self._execute_once(connection, profile.name, sql, params, row_limit)
             except (pymssql.OperationalError, pymssql.InterfaceError):
+                logger.warning("Connection to profile '%s' failed; retrying once", profile.name)
                 self._close_connection(profile.name)
                 try:
                     connection = self._get_connection(profile)
                     return self._execute_once(connection, profile.name, sql, params, row_limit)
                 except (pymssql.OperationalError, pymssql.InterfaceError) as exc:
                     self._close_connection(profile.name)
+                    logger.error(
+                        "Connection to profile '%s' failed after retry: %s", profile.name, exc
+                    )
                     raise DatabaseError(
                         f"Connection to profile '{profile.name}' failed: {exc}"
                     ) from exc
                 except Exception as exc:
+                    logger.error("Query failed on profile '%s': %s", profile.name, exc)
                     raise DatabaseError(f"Query failed on profile '{profile.name}': {exc}") from exc
             except Exception as exc:
+                logger.error("Query failed on profile '%s': %s", profile.name, exc)
                 raise DatabaseError(f"Query failed on profile '{profile.name}': {exc}") from exc
 
     def fetch_tables(self, profile: ResolvedConnection, schema: str) -> list[TableInfo]:

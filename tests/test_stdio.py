@@ -60,6 +60,7 @@ def test_run_uses_stdio_transport(
     settings: Settings,
 ) -> None:
     calls: list[tuple[str | None, bool | None]] = []
+    configured: list[Settings] = []
 
     def fake_run(
         self: FastMCP,
@@ -71,7 +72,9 @@ def test_run_uses_stdio_transport(
 
     monkeypatch.setattr(FastMCP, "run", fake_run)
     monkeypatch.setattr(stdio, "get_settings", lambda: settings)
+    monkeypatch.setattr(stdio, "configure_logging", configured.append)
 
     stdio.run()
 
     assert calls == [("stdio", False)]
+    assert configured == [settings]
