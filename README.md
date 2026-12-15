@@ -1,0 +1,304 @@
+# MSSQL Legacy MCP
+
+A Python MCP server for exploring Microsoft SQL Server databases from **SQL Server 2000 through 2025**, plus **Azure SQL Database** and **Azure SQL Managed Instance** with SQL authentication. It uses [`pymssql`](https://pypi.org/project/pymssql/) with a configurable FreeTDS `tds_version` per connection profile, and exposes its tools over Streamable HTTP with FastMCP mounted inside FastAPI.
+
+This is a conceptual/reference implementation focused on read-only exploration and legacy compatibility. It is not hardened for production deployment.
+
+## Features
+
+- Connection profiles defined by `mssql://` URL, individual host/port fields, or both.
+- `${VAR_NAME}` interpolation in URLs and individual fields.
+- Explicit fields override values parsed from the URL.
+- Optional TLS with `encryption` (`default`, `off`, `request`, `require`).
+- Optional read-only intent for SQL Server 2012+ and Azure SQL.
+- Hot reload of `.env` and `connections.json` through `reload_connections` or `POST /admin/reload`.
+- Strict read-only SQL policy for every query, regardless of the profile's `readonly` flag.
+- Row limiting with `SET ROWCOUNT`, compatible with SQL Server 2000 (no `OFFSET/FETCH` or `ROW_NUMBER()`).
+- Credential-free connection listings.
+- Health and administration endpoints in FastAPI.
+
+## Requirements
+
+- Python 3.12 or newer (3.12 and 3.14 are supported).
+- [`uv`](https://docs.astral.sh/uv/).
+- Network access to the target SQL Server instance.
+
+`pymssql` ships prebuilt wheels with the required FreeTDS client libraries for the supported Python versions.
+
+## Install
+
+```bash
+uv sync
+```
+
+## Configuration
+
+### 1. Environment file
+
+Copy the example and edit the values:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DB_CONFIG_PATH` | `./connections.json` | Path to the connection profiles file. |
+| `MCP_HOST` | `127.0.0.1` | FastAPI bind host. |
+| `MCP_PORT` | `8000` | FastAPI bind port. |
+| `MAX_LIMIT` | `1000` | Maximum accepted row limit. Larger values are clamped. |
+| `DEFAULT_LOGIN_TIMEOUT` | `15` | Login timeout in seconds when a profile does not set one. |
+| `DEFAULT_QUERY_TIMEOUT` | `30` | Query timeout in seconds when a profile does not set one. |
+
+### 2. Connection profiles
+
+Copy the example file:
+
+```bash
+cp connections.example.json connections.json
+```
+
+The file has the following shape:
+
+```json
+{
+  "connections": {
+    "legacy2000": {
+      "url": "mssql://${MSSQL_LEGACY_USER}:${MSSQL_LEGACY_PASSWORD}@legacy-db.local:1433/ERP?tds_version=7.1",
+      "readonly": true
+    },
+    "sql2022": {
+      "host": "${MSSQL_2022_HOST}",
+      "port": 1433,
+      "database": "Reporting",
+      "user": "${MSSQL_2022_USER}",
+      "password": "${MSSQL_2022_PASSWORD}",
+      "tds_version": "7.4",
+      "encryption": "require",
+      "readonly": true,
+      "read_only_intent": true,
+      "login_timeout": 15,
+      "query_timeout": 60
+    },
+    "azureSql": {
+      "host": "${AZURE_SQL_HOST}",
+      "port": 1433,
+      "database": "${AZURE_SQL_DATABASE}",
+      "user": "${AZURE_SQL_USER}",
+      "password": "${AZURE_SQL_PASSWORD}",
+      "tds_version": "7.4",
+      "encryption": "require",
+      "readonly": true,
+      "login_timeout": 30,
+      "query_timeout": 60
+    }
+  }
+}
+```
+
+Supported profile fields:
+
+| Field | Description |
+| --- | --- |
+| `url` | `mssql://user:password@host:port/database?tds_version=7.1` |
+| `host` | SQL Server host name or IP address. |
+| `port` | TCP port, default `1433`. |
+| `database` | Database name. |
+| `user` | Login name. |
+| `password` | Login password. |
+| `tds_version` | TDS protocol version. Defaults to `7.4`. |
+| `encryption` | TLS mode: `default`, `off`, `request`, or `require`. Defaults to the FreeTDS setting. |
+| `readonly` | Informational flag; all MCP queries are always read-only. |
+| `read_only_intent` | Opt-in read-only intent for SQL Server 2012+ and Azure SQL. Requires SQL Server 2012 or newer. |
+| `login_timeout` | Login timeout in seconds. |
+| `query_timeout` | Query timeout in seconds. |
+| `charset` | pymssql charset, default `UTF-8`. |
+
+The URL also accepts `encryption`, `readonly`, `read_only_intent`, `login_timeout`, `query_timeout` (or `timeout`), and `charset` query parameters.
+
+### Environment interpolation
+
+Both `url` and individual fields support `${VAR_NAME}` placeholders:
+
+```json
+"password": "${MSSQL_PASSWORD}"
+```
+
+Resolution order:
+
+1. Process environment variables.
+2. Values from `.env`.
+
+A missing variable makes that profile invalid. Other profiles remain usable, and the error is reported by `reload_connections`.
+
+Placeholders are resolved in every string field, including `url`, `encryption`, `port`, `tds_version`, and timeout fields. For URL credentials, percent-encode reserved characters such as `@`, `:`, and `/`, or define the credentials as individual fields instead.
+
+### Precedence
+
+When a profile defines both `url` and individual fields, the individual fields win:
+
+```json
+{
+  "url": "mssql://url_user:url_password@old-host:1433/old_db?tds_version=7.1",
+  "host": "new-host",
+  "database": "new_db",
+  "user": "field_user",
+  "password": "field_password",
+  "tds_version": "7.4",
+  "encryption": "require"
+}
+```
+
+After resolution, `host`, `database`, `user`, and `password` are required.
+
+`list_connections` reports `mode` as `url` when the connection identity comes only from the URL, and as `fields` when any explicit connection field is present. Invalid profiles are isolated: they appear as errors in the reload report while valid profiles remain usable.
+
+### TDS versions
+
+| SQL Server version | Recommended `tds_version` |
+| --- | --- |
+| SQL Server 2000 | `7.1` |
+| SQL Server 2005 | `7.2` |
+| SQL Server 2008 / 2008 R2 | `7.3` |
+| SQL Server 2012 – 2025 | `7.4` |
+| Azure SQL Database / Managed Instance | `7.4` |
+
+Allowed values: `4.2`, `5.0`, `7.0`, `7.1`, `7.2`, `7.3`, `7.4`.
+
+TDS `7.4` is also the value used by current SQL Server releases (2017, 2019, 2022, and 2025). TDS `8.0` is not supported by pymssql; passing `8.0` is interpreted by the driver as `7.1`.
+
+### Encryption and TLS
+
+Set `encryption` when the server requires TLS:
+
+- `require`: only allow encrypted connections. Use it for Azure SQL and servers with Force Encryption.
+- `request`: encrypt when the server supports it.
+- `off`: disable encryption. Only for trusted networks and old servers.
+- `default`: use the FreeTDS configuration.
+
+Certificate validation and CA settings are controlled by FreeTDS (for example, `freetds.conf`), not by the connection profile.
+
+TDS 8.0 "strict encryption" is **not** supported by pymssql. If a server is configured with strict encryption only, use a different driver such as `pyodbc` with ODBC Driver 18 or `mssql-python`.
+
+### Read-only intent
+
+`read_only_intent=true` passes `read_only=True` to pymssql, which asks the server for read-only intent. It is useful for AlwaysOn availability groups and Azure SQL read-only replicas. The option requires SQL Server 2012 or newer; leave it disabled for older servers.
+
+This flag is optional and does not replace the SQL validator. `run_query` always rejects writes and DDL regardless of the profile settings.
+
+### Authentication limitations
+
+- Only SQL logins are supported through pymssql.
+- Microsoft Entra ID (formerly Azure AD) authentication is not supported.
+- Windows integrated authentication is not exposed by pymssql directly; it requires additional FreeTDS/Kerberos configuration.
+- Azure SQL connections must use a SQL login and `encryption: "require"`.
+
+## Run the server
+
+```bash
+cp .env.example .env
+cp connections.example.json connections.json
+uv run mssql-legacy-mcp
+```
+
+Alternative:
+
+```bash
+uv run uvicorn mssql_legacy_mcp.main:app --host 127.0.0.1 --port 8000
+```
+
+Or:
+
+```bash
+uv run python -m mssql_legacy_mcp
+```
+
+Endpoints:
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness check and profile count. |
+| `GET` | `/admin/connections` | Credential-free profile summaries. |
+| `POST` | `/admin/reload` | Close connections and hot-reload `.env` and `connections.json`. |
+| `*` | `/mcp` | MCP Streamable HTTP endpoint. |
+
+### MCP client configuration
+
+Point an MCP client at the HTTP endpoint:
+
+```json
+{
+  "mcpServers": {
+    "mssql-legacy": {
+      "url": "http://127.0.0.1:8000/mcp"
+    }
+  }
+}
+```
+
+## MCP tools
+
+| Tool | Description |
+| --- | --- |
+| `list_connections()` | Lists profiles without passwords or credential-bearing URLs. |
+| `reload_connections()` | Closes connections, reloads `.env` and `connections.json`, and returns each profile's status. |
+| `list_tables(connection_name, schema="dbo")` | Lists tables and views using `INFORMATION_SCHEMA.TABLES`. |
+| `describe_table(connection_name, table_name, schema="dbo")` | Returns columns, types, lengths/precision, nullability, defaults, and primary keys. |
+| `run_query(connection_name, sql, limit=100)` | Runs one read-only `SELECT`/`WITH` query with a `SET ROWCOUNT` limit. |
+
+### Query safety
+
+`run_query` always enforces a single read-only statement:
+
+- Only `SELECT` or `WITH` may be the first keyword.
+- `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `EXEC`, `EXECUTE`, `CREATE`, `MERGE`, `SELECT ... INTO`, `DBCC`, `BACKUP`, `RESTORE`, `SHUTDOWN`, `GRANT`, `REVOKE`, `DENY`, and `xp_*` are rejected.
+- Multiple statements are rejected.
+- Keywords inside comments or string literals are ignored.
+- Rows are limited with `SET ROWCOUNT <limit>` and the session is reset with `SET ROWCOUNT 0`.
+
+The `readonly` profile field is informational only. Setting it to `false` does **not** enable writes.
+
+## Development
+
+```bash
+uv sync
+uv run ruff check .
+uv run pytest
+```
+
+### Test with Python 3.12 and 3.14
+
+Use separate virtual environments so the default `.venv` is not replaced:
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv312 uv sync --python 3.12
+UV_PROJECT_ENVIRONMENT=.venv312 uv run --python 3.12 ruff check .
+UV_PROJECT_ENVIRONMENT=.venv312 uv run --python 3.12 pytest
+
+UV_PROJECT_ENVIRONMENT=.venv314 uv sync --python 3.14
+UV_PROJECT_ENVIRONMENT=.venv314 uv run --python 3.14 ruff check .
+UV_PROJECT_ENVIRONMENT=.venv314 uv run --python 3.14 pytest
+```
+
+`uv` downloads the requested interpreter automatically when it is not installed.
+
+### Optional: test against a real SQL Server 2022
+
+The automated tests use a fake `pymssql`. To validate a real handshake, start SQL Server 2022 with Docker:
+
+```bash
+docker run --name mssql2022 \
+  -e ACCEPT_EULA=Y \
+  -e MSSQL_SA_PASSWORD='Str0ng!Passw0rd' \
+  -p 1433:1433 \
+  -d mcr.microsoft.com/mssql/server:2022-latest
+```
+
+Then create a profile pointing to `127.0.0.1` with `tds_version: "7.4"` and use `list_tables`, `describe_table`, or `run_query`. Add `encryption: "require"` to test TLS. Remove the container with `docker rm -f mssql2022` when finished.
+
+## Security notes
+
+- Keep `.env` and `connections.json` out of version control (already covered by `.gitignore`).
+- Use a database account with read-only permissions on the target database.
+- The server never returns passwords or full connection URLs through MCP or admin endpoints.
+- `POST /admin/reload` is unauthenticated; bind the server to `127.0.0.1` or put it behind an authenticated reverse proxy when exposing it to a network.

@@ -1,0 +1,33 @@
+{
+  "connections": {
+    "legacy2000": {
+      "url": "mssql://${MSSQL_LEGACY_USER}:${MSSQL_LEGACY_PASSWORD}@legacy-db.local:1433/ERP?tds_version=7.1",
+      "readonly": true
+    },
+    "sql2022": {
+      "host": "${MSSQL_2022_HOST}",
+      "port": 1433,
+      "database": "Reporting",
+      "user": "${MSSQL_2022_USER}",
+      "password": "${MSSQL_2022_PASSWORD}",
+      "tds_version": "7.4",
+      "encryption": "require",
+      "readonly": true,
+      "read_only_intent": true,
+      "login_timeout": 15,
+      "query_timeout": 60
+    },
+    "azureSql": {
+      "host": "${AZURE_SQL_HOST}",
+      "port": 1433,
+      "database": "${AZURE_SQL_DATABASE}",
+      "user": "${AZURE_SQL_USER}",
+      "password": "${AZURE_SQL_PASSWORD}",
+      "tds_version": "7.4",
+      "encryption": "require",
+      "readonly": true,
+      "login_timeout": 30,
+      "query_timeout": 60
+    }
+  }
+}

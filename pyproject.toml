@@ -1,0 +1,41 @@
+[project]
+name = "mssql-legacy-mcp"
+version = "0.1.0"
+description = "Read-only MCP server for Microsoft SQL Server 2000 through 2025 and Azure SQL"
+readme = "README.md"
+authors = [
+    { name = "Samuel González", email = "sage393@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.1",
+    "fastmcp>=4.2.9",
+    "pydantic-settings>=2.16.4",
+    "pymssql>=2.4.8",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[project.scripts]
+mssql-legacy-mcp = "mssql_legacy_mcp.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
