@@ -47,8 +47,11 @@ uv run mssql-legacy-mcp-stdio
 - `src/mssql_legacy_mcp/repositories/sqlserver_repository.py`: `pymssql`
   connections, metadata queries, `SET ROWCOUNT`, and retry behavior.
 - `src/mssql_legacy_mcp/services/db_explorer_service.py`: read-only SQL validation,
-  row-limit handling, and JSON-safe result serialization.
-- `src/mssql_legacy_mcp/mcp/db_tools.py`: the five MCP tools and `ToolError` mapping.
+  row-limit handling, JSON-safe result serialization, Python-side joins, and
+  report orchestration.
+- `src/mssql_legacy_mcp/services/excel_report.py`: Excel writer, header
+  normalization, cell typing, borders, and filename/sheet sanitization.
+- `src/mssql_legacy_mcp/mcp/db_tools.py`: the six MCP tools and `ToolError` mapping.
 - `src/mssql_legacy_mcp/wiring.py`: shared connection manager and service
   construction for the HTTP and stdio entrypoints.
 - `src/mssql_legacy_mcp/stdio.py`: stdio transport entrypoint for local MCP
@@ -62,24 +65,28 @@ uv run mssql-legacy-mcp-stdio
 
 - All repository artifacts must be in English: code, comments, docstrings, logs,
   errors, tests, README, examples, and MCP tool descriptions.
-- `run_query` is always read-only. There is no opt-in for writes, even when a
-  profile sets `readonly: false`.
+- `run_query` and `generate_report` are always read-only. There is no opt-in for
+  writes, even when a profile sets `readonly: false`.
 - Accept only one `SELECT` or `WITH` statement. Reject writes, DDL, `EXEC`,
   `xp_*`, `SELECT INTO`, and multiple statements.
 - Row limiting must use `SET ROWCOUNT`. Do not introduce `OFFSET/FETCH` or
   `ROW_NUMBER()`.
 - Never expose passwords or credential-bearing URLs through tools, logs, or
-  admin endpoints. Never log raw SQL text or row values either.
+  admin endpoints. Never log raw SQL text or row values either. Reports return
+  only the file path and a small summary, never the row values.
+- Excel report cells must keep thin borders on every used cell, and headers must
+  normalize underscores to spaces while preserving case (`id_gestion` becomes
+  `id gestion`).
 - Allowed TDS versions: `4.2`, `5.0`, `7.0`, `7.1`, `7.2`, `7.3`, `7.4`.
   Default is `7.4`; SQL Server 2000 uses `7.1`. TDS 8.0 is not supported.
 - `encryption` and `read_only_intent` are optional. When unset, do not change the
   existing `pymssql.connect` behavior.
 - Keep the MCP endpoint mounted exactly at `/mcp`.
-- Both transports must register the same five tools through `register_tools`; do
+- Both transports must register the same six tools through `register_tools`; do
   not duplicate tool logic or SQL policy in `stdio.py`.
-- Keep the five existing tools unless the user explicitly requests another one:
+- Keep the six existing tools unless the user explicitly requests another one:
   `list_connections`, `reload_connections`, `list_tables`, `describe_table`,
-  `run_query`.
+  `run_query`, `generate_report`.
 
 ## Change checklist
 
@@ -91,6 +98,14 @@ When adding or changing a connection profile field:
 4. Expose it in summaries/status only if it is not secret.
 5. Update `connections.example.json`, `.env.example`, and `README.md`.
 6. Add tests for URL parsing, field precedence, defaults, and pass-through.
+
+When adding or changing report settings:
+
+1. Update `Settings` in `core/config.py`.
+2. Update `.env.example`, `README.md`, and `.gitignore` if a new output path is
+   introduced.
+3. Add tests for defaults, overrides, and file output using `tmp_path`.
+4. Keep `run_query` limits separate from report limits.
 
 When changing SQL validation or row limiting, add security regression tests and
 keep the existing blocked-statement tests passing.

@@ -5,16 +5,18 @@ from __future__ import annotations
 import base64
 import math
 import re
-from datetime import date, datetime, time, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from ..core.config import Settings
 from ..core.connection_manager import ConnectionManager
 from ..core.errors import (
     InvalidArgumentError,
     InvalidLimitError,
+    ReportError,
     SqlValidationError,
     TableNotFoundError,
 )
@@ -23,11 +25,18 @@ from ..core.models import (
     ConnectionSummary,
     JoinQueryResult,
     QueryResult,
+    ReportResult,
     ResetReport,
     TableDescription,
     TableInfo,
 )
 from ..repositories.sqlserver_repository import SqlServerRepository
+from .excel_report import (
+    normalize_headers,
+    sanitize_report_name,
+    sanitize_sheet_name,
+    write_excel_report,
+)
 
 _BLOCKED_KEYWORDS = frozenset(
     {
@@ -385,6 +394,21 @@ def _unique_column_name(base_name: str, taken: set[str]) -> str:
     return f"{base_name}_{suffix}"
 
 
+@dataclass
+class _JoinedDataset:
+    """Raw result of joining two read-only datasets in Python."""
+
+    join_connection: str
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    dataset1_count: int
+    dataset2_count: int
+    matched_count: int
+    unmatched_count: int
+    returned_count: int
+    truncated: bool
+
+
 class DbExplorerService:
     """Application service that exposes safe database exploration operations."""
 
@@ -496,6 +520,116 @@ class DbExplorerService:
             truncated=len(serialized_rows) >= effective_limit,
         )
 
+    def generate_report(
+        self,
+        connection_name: str,
+        sql: str,
+        report_name: str = "report",
+        sheet_name: str | None = None,
+        max_rows: int | None = None,
+        *,
+        join_connection: str | None = None,
+        join_sql: str | None = None,
+        source_key: str | None = None,
+        target_key: str | None = None,
+        join_type: str = "left",
+        join_batch_size: int | None = None,
+    ) -> ReportResult:
+        """Export a read-only query or join to an Excel file.
+
+        The report contains every row allowed by ``max_rows`` (or by
+        ``REPORT_MAX_ROWS`` when ``max_rows`` is omitted). The returned model
+        contains only the file path and a small summary, never the row values.
+        """
+
+        validate_readonly_sql(sql)
+        effective_max_rows = self._normalize_report_max_rows(max_rows)
+        join_parameters = (join_connection, join_sql, source_key, target_key)
+        joined: _JoinedDataset | None = None
+
+        if any(value is not None for value in join_parameters):
+            joined = self._join_datasets(
+                connection_name=connection_name,
+                sql=sql,
+                join_connection=join_connection,
+                join_sql=join_sql,
+                source_key=source_key,
+                target_key=target_key,
+                join_type=join_type,
+                join_batch_size=join_batch_size,
+                limit=effective_max_rows,
+                dataset1_row_limit=effective_max_rows,
+            )
+            columns = joined.columns
+            rows = joined.rows
+            truncated = joined.truncated
+        else:
+            if isinstance(join_type, str) and join_type.strip().lower() != "left":
+                raise InvalidArgumentError(
+                    "join_type requires join_connection, join_sql, source_key, and target_key."
+                )
+            if join_batch_size is not None:
+                raise InvalidArgumentError(
+                    "join_batch_size requires join_connection, join_sql, source_key, and "
+                    "target_key."
+                )
+
+            profile = self._manager.get_profile(connection_name)
+            raw_columns, rows = self._repository.execute(profile, sql, row_limit=effective_max_rows)
+            columns = list(raw_columns)
+            original_row_count = len(rows)
+            if effective_max_rows is not None:
+                rows = rows[:effective_max_rows]
+            truncated = effective_max_rows is not None and original_row_count >= effective_max_rows
+
+        if not columns:
+            raise InvalidArgumentError("The query returned no columns to export.")
+
+        normalized_columns = normalize_headers(columns)
+        safe_report_name = sanitize_report_name(report_name)
+        resolved_sheet_name = sanitize_sheet_name(
+            sheet_name if sheet_name is not None else safe_report_name
+        )
+        generated_at = datetime.now(UTC)
+        output_dir = self._settings.report_output_dir.expanduser().resolve()
+        filename = f"{safe_report_name}_{generated_at:%Y%m%d_%H%M%S}_{uuid4().hex[:8]}.xlsx"
+        path = output_dir / filename
+
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            row_count = write_excel_report(
+                path=path,
+                sheet_name=resolved_sheet_name,
+                columns=normalized_columns,
+                rows=rows,
+            )
+        except Exception as exc:
+            raise ReportError(f"Could not write report file: {exc}") from exc
+
+        try:
+            size_bytes = path.stat().st_size
+        except OSError:
+            size_bytes = 0
+
+        return ReportResult(
+            connection_name=connection_name,
+            join_connection=joined.join_connection if joined is not None else None,
+            path=str(path),
+            filename=filename,
+            sheet_name=resolved_sheet_name,
+            columns=normalized_columns,
+            row_count=row_count,
+            truncated=truncated,
+            size_bytes=size_bytes,
+            generated_at=generated_at,
+            max_rows=effective_max_rows,
+            dataset1_count=joined.dataset1_count if joined is not None else None,
+            dataset2_count=joined.dataset2_count if joined is not None else None,
+            matched_count=joined.matched_count if joined is not None else None,
+            unmatched_count=joined.unmatched_count if joined is not None else None,
+            returned_count=joined.returned_count if joined is not None else None,
+        )
+
     def _run_join_query(
         self,
         *,
@@ -509,6 +643,54 @@ class DbExplorerService:
         join_type: str,
         join_batch_size: int | None,
     ) -> JoinQueryResult:
+        joined = self._join_datasets(
+            connection_name=connection_name,
+            sql=sql,
+            join_connection=join_connection,
+            join_sql=join_sql,
+            source_key=source_key,
+            target_key=target_key,
+            join_type=join_type,
+            join_batch_size=join_batch_size,
+            limit=effective_limit,
+            dataset1_row_limit=None,
+        )
+        serialized_rows = [
+            {
+                column_name: _json_safe(value)
+                for column_name, value in zip(joined.columns, row, strict=False)
+            }
+            for row in joined.rows
+        ]
+        return JoinQueryResult(
+            connection_name=connection_name,
+            join_connection=joined.join_connection,
+            columns=joined.columns,
+            rows=serialized_rows,
+            row_count=joined.returned_count,
+            limit=effective_limit,
+            truncated=joined.truncated,
+            dataset1_count=joined.dataset1_count,
+            dataset2_count=joined.dataset2_count,
+            matched_count=joined.matched_count,
+            unmatched_count=joined.unmatched_count,
+            returned_count=joined.returned_count,
+        )
+
+    def _join_datasets(
+        self,
+        *,
+        connection_name: str,
+        sql: str,
+        join_connection: str | None,
+        join_sql: str | None,
+        source_key: str | None,
+        target_key: str | None,
+        join_type: str,
+        join_batch_size: int | None,
+        limit: int | None,
+        dataset1_row_limit: int | None,
+    ) -> _JoinedDataset:
         join_connection_name, join_statement, source_column, target_column = (
             self._validate_join_arguments(
                 join_connection=join_connection,
@@ -524,7 +706,7 @@ class DbExplorerService:
         profile = self._manager.get_profile(connection_name)
         join_profile = self._manager.get_profile(join_connection_name)
 
-        columns1, rows1 = self._repository.execute(profile, sql, row_limit=None)
+        columns1, rows1 = self._repository.execute(profile, sql, row_limit=dataset1_row_limit)
         column_names1 = _dedupe_column_names(columns1)
         source_index = _find_column_index(column_names1, source_column, "source_key")
 
@@ -550,7 +732,7 @@ class DbExplorerService:
             dataset2_rows.extend(rows)
 
         column_names2 = _dedupe_column_names(dataset2_columns)
-        append_columns: list[tuple[int, str]] = []
+        append_columns: list[int] = []
         result_columns = list(column_names1)
         taken_names = set(result_columns)
         dataset2_index: dict[Any, list[tuple[Any, ...]]] = {}
@@ -562,7 +744,7 @@ class DbExplorerService:
                     continue
                 output_name = _unique_column_name(column_name, taken_names)
                 taken_names.add(output_name)
-                append_columns.append((index, output_name))
+                append_columns.append(index)
                 result_columns.append(output_name)
 
             for row in dataset2_rows:
@@ -571,7 +753,7 @@ class DbExplorerService:
                     continue
                 dataset2_index.setdefault(_hashable_join_key(raw_target), []).append(row)
 
-        serialized_rows: list[dict[str, Any]] = []
+        result_rows: list[tuple[Any, ...]] = []
         matched_count = 0
         unmatched_count = 0
         total_candidates = 0
@@ -591,47 +773,39 @@ class DbExplorerService:
                 matched_count += 1
                 for target_row in matches:
                     total_candidates += 1
-                    if len(serialized_rows) >= effective_limit:
+                    if limit is not None and len(result_rows) >= limit:
                         continue
-                    combined = {
-                        column_name: _json_safe(value)
-                        for column_name, value in zip(column_names1, values1, strict=False)
-                    }
-                    for dataset2_column_index, output_name in append_columns:
-                        value = (
+                    combined = list(values1)
+                    for dataset2_column_index in append_columns:
+                        combined.append(
                             target_row[dataset2_column_index]
                             if dataset2_column_index < len(target_row)
                             else None
                         )
-                        combined[output_name] = _json_safe(value)
-                    serialized_rows.append(combined)
+                    result_rows.append(tuple(combined))
             else:
                 unmatched_count += 1
                 if normalized_join_type == "left":
                     total_candidates += 1
-                    if len(serialized_rows) < effective_limit:
-                        combined = {
-                            column_name: _json_safe(value)
-                            for column_name, value in zip(column_names1, values1, strict=False)
-                        }
-                        for _, output_name in append_columns:
-                            combined[output_name] = None
-                        serialized_rows.append(combined)
+                    if limit is None or len(result_rows) < limit:
+                        combined = list(values1)
+                        combined.extend(None for _ in append_columns)
+                        result_rows.append(tuple(combined))
 
-        returned_count = len(serialized_rows)
-        return JoinQueryResult(
-            connection_name=connection_name,
+        truncated = total_candidates > limit if limit is not None else False
+        if dataset1_row_limit is not None and len(rows1) >= dataset1_row_limit:
+            truncated = True
+
+        return _JoinedDataset(
             join_connection=join_connection_name,
             columns=result_columns,
-            rows=serialized_rows,
-            row_count=returned_count,
-            limit=effective_limit,
-            truncated=total_candidates > effective_limit,
+            rows=result_rows,
             dataset1_count=len(rows1),
             dataset2_count=len(dataset2_rows),
             matched_count=matched_count,
             unmatched_count=unmatched_count,
-            returned_count=returned_count,
+            returned_count=len(result_rows),
+            truncated=truncated,
         )
 
     @staticmethod
@@ -680,6 +854,14 @@ class DbExplorerService:
         if limit < 1:
             raise InvalidLimitError("limit must be greater than or equal to 1.")
         return min(limit, self._settings.max_limit)
+
+    def _normalize_report_max_rows(self, max_rows: int | None) -> int | None:
+        value = self._settings.report_max_rows if max_rows is None else max_rows
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise InvalidArgumentError("max_rows must be an integer greater than or equal to 0.")
+        if value < 0:
+            raise InvalidLimitError("max_rows must be greater than or equal to 0.")
+        return value or None
 
     @staticmethod
     def _validate_identifier(value: str, field_name: str) -> str:

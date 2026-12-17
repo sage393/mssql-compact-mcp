@@ -114,13 +114,14 @@ def env_file(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def settings(connections_path: Path) -> Settings:
+def settings(connections_path: Path, tmp_path: Path) -> Settings:
     return Settings(
         _env_file=None,
         db_config_path=connections_path,
         default_login_timeout=10,
         default_query_timeout=20,
         max_limit=1000,
+        report_output_dir=tmp_path / "reports",
     )
 
 

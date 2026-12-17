@@ -18,6 +18,7 @@ EXPECTED_TOOLS = {
     "list_tables",
     "describe_table",
     "run_query",
+    "generate_report",
 }
 
 

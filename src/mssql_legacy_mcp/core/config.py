@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     default_login_timeout: int = Field(default=15, ge=1)
     default_query_timeout: int = Field(default=30, ge=1)
     join_batch_size: int = Field(default=500, ge=1)
+    report_output_dir: Path = Path("./reports")
+    report_max_rows: int = Field(default=0, ge=0)
     log_level: str = "WARNING"
     log_file: Path | None = None
 

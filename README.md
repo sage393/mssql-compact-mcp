@@ -17,6 +17,7 @@ This is a conceptual/reference implementation focused on read-only exploration a
 - Strict read-only SQL policy for every query, regardless of the profile's `readonly` flag.
 - Row limiting with `SET ROWCOUNT`, compatible with SQL Server 2000 (no `OFFSET/FETCH` or `ROW_NUMBER()`).
 - Optional in-memory left/inner join between two read-only queries, including queries against different profiles.
+- Excel reports through `generate_report`, with full result export, joins across profiles, normalized headers, and bordered cells.
 - Credential-free connection listings.
 - Persistent server log with a configurable level and file path.
 - Health and administration endpoints in FastAPI.
@@ -55,10 +56,12 @@ cp .env.example .env
 | `DB_CONFIG_PATH` | `./connections.json` | Path to the connection profiles file. |
 | `MCP_HOST` | `127.0.0.1` | FastAPI bind host. |
 | `MCP_PORT` | `8000` | FastAPI bind port. |
-| `MAX_LIMIT` | `1000` | Maximum accepted row limit. Larger values are clamped. |
+| `MAX_LIMIT` | `1000` | Maximum accepted row limit for `run_query`. Larger values are clamped. |
 | `DEFAULT_LOGIN_TIMEOUT` | `15` | Login timeout in seconds when a profile does not set one. |
 | `DEFAULT_QUERY_TIMEOUT` | `30` | Query timeout in seconds when a profile does not set one. |
-| `JOIN_BATCH_SIZE` | `500` | Maximum number of keys sent in each `IN (...)` query for the second dataset of a joined `run_query`. |
+| `JOIN_BATCH_SIZE` | `500` | Maximum number of keys sent in each `IN (...)` query for the second dataset of a joined `run_query` or `generate_report`. |
+| `REPORT_OUTPUT_DIR` | `./reports` | Directory where `generate_report` writes `.xlsx` files. Relative paths resolve from the working directory. |
+| `REPORT_MAX_ROWS` | `0` | Maximum rows exported by `generate_report`. `0` means no limit. |
 | `LOG_LEVEL` | `WARNING` | Minimum server log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
 | `LOG_FILE` | `mssql-legacy-mcp.log` next to `DB_CONFIG_PATH` | Log file path. Relative paths resolve from the working directory. |
 
@@ -196,7 +199,7 @@ TDS 8.0 "strict encryption" is **not** supported by pymssql. If a server is conf
 
 `read_only_intent=true` passes `read_only=True` to pymssql, which asks the server for read-only intent. It is useful for AlwaysOn availability groups and Azure SQL read-only replicas. The option requires SQL Server 2012 or newer; leave it disabled for older servers.
 
-This flag is optional and does not replace the SQL validator. `run_query` always rejects writes and DDL regardless of the profile settings.
+This flag is optional and does not replace the SQL validator. `run_query` and `generate_report` always reject writes and DDL regardless of the profile settings.
 
 ### Authentication limitations
 
@@ -397,11 +400,12 @@ NSSM or WinSW.
 | `reload_connections()` | Closes connections, reloads `.env` and `connections.json`, and returns each profile's status. |
 | `list_tables(connection_name, schema="dbo")` | Lists tables and views using `INFORMATION_SCHEMA.TABLES`. |
 | `describe_table(connection_name, table_name, schema="dbo")` | Returns columns, types, lengths/precision, nullability, defaults, and primary keys. |
-| `run_query(connection_name, sql, limit=100, join_connection=None, join_sql=None, source_key=None, target_key=None, join_type="left", join_batch_size=None)` | Runs one read-only `SELECT`/`WITH` query with a `SET ROWCOUNT` limit, optionally joining a second read-only dataset in Python. |
+| `run_query(connection_name, sql, limit=100, join_connection=None, join_sql=None, source_key=None, target_key=None, join_type="left", join_batch_size=None)` | Runs one read-only `SELECT`/`WITH` query with a `SET ROWCOUNT` limit, optionally joining a second read-only dataset in Python. Intended for small, case-specific checks. |
+| `generate_report(connection_name, sql, report_name="report", sheet_name=None, max_rows=None, join_connection=None, join_sql=None, source_key=None, target_key=None, join_type="left", join_batch_size=None)` | Exports one read-only query or join to an Excel file and returns only the path and summary metadata. |
 
 ### Joined queries
 
-`run_query` can join two read-only datasets in a single tool call:
+`run_query` and `generate_report` can join two read-only datasets in a single tool call:
 
 - `sql` runs against `connection_name` and is the first dataset.
 - `join_sql` runs against `join_connection` and is the second dataset. The profiles can be the same or different (for example, SQL Server 2000 with `tds_version: "7.1"`).
@@ -409,17 +413,62 @@ NSSM or WinSW.
 - `join_type` is `"left"` (default) or `"inner"`.
 - `join_batch_size` overrides `JOIN_BATCH_SIZE` for this call.
 
-Both queries pass the read-only SQL policy. Unique non-null `source_key` values are sent to the second dataset through one or more read-only queries using `<target_key> IN (...)`. Numeric keys are formatted without quotes and string values escape single quotes as `''`. The match is performed in Python and returns the usual `columns`, `rows`, `row_count`, `limit`, and `truncated` fields plus `dataset1_count`, `dataset2_count`, `matched_count`, `unmatched_count`, and `returned_count`. Column names from the second dataset that collide with the first dataset are suffixed (`_2`, `_3`, ...); the second dataset's key column is not duplicated.
+Both queries pass the read-only SQL policy. Unique non-null `source_key` values are sent to the second dataset through one or more read-only queries using `<target_key> IN (...)`. Numeric keys are formatted without quotes and string values escape single quotes as `''`. The match is performed in Python. `run_query` returns the usual `columns`, `rows`, `row_count`, `limit`, and `truncated` fields plus `dataset1_count`, `dataset2_count`, `matched_count`, `unmatched_count`, and `returned_count`; `generate_report` writes the joined rows to Excel and returns the same counters as metadata. Column names from the second dataset that collide with the first dataset are suffixed (`_2`, `_3`, ...); the second dataset's key column is not duplicated.
+
+### `run_query` vs `generate_report`
+
+- Use `run_query` for small, case-specific checks. It returns rows as JSON, defaults to `limit=100`, and clamps to `MAX_LIMIT` (default `1000`).
+- Use `generate_report` when you need all rows, or when the result comes from a join between two profiles. It writes an `.xlsx` file and returns only the path and a small summary, so rows never flood the MCP conversation.
+
+### Excel reports
+
+`generate_report` exports the result of a normal query or a Python-side join to an `.xlsx` file:
+
+```python
+generate_report(
+    connection_name="sql2022",
+    sql="SELECT id_gestion, fecha, monto FROM dbo.gestion",
+    report_name="gestion",
+    max_rows=None,
+)
+```
+
+Example response (no row values):
+
+```json
+{
+  "connection_name": "sql2022",
+  "path": "/absolute/path/reports/gestion_20261217_101500_ab12cd34.xlsx",
+  "filename": "gestion_20261217_101500_ab12cd34.xlsx",
+  "sheet_name": "gestion",
+  "columns": ["id gestion", "fecha", "monto"],
+  "row_count": 45231,
+  "truncated": false,
+  "size_bytes": 123456,
+  "generated_at": "2026-12-17T10:15:00Z"
+}
+```
+
+Formatting:
+
+- Thin borders on every used cell, including empty values within the used range.
+- Bold white header on a dark fill, centered, with wrap text.
+- Headers are normalized by replacing underscores with spaces while preserving case (`id_gestion` becomes `id gestion`). Duplicate headers get a numeric suffix.
+- Frozen header row, autofilter, hidden gridlines, and auto-sized columns (capped at 60 characters).
+- Native date/time and numeric cells; binary values become base64 text; illegal Excel characters are removed; formula-like text is prefixed with `'`.
+- `REPORT_OUTPUT_DIR` is created automatically. Filenames are `<report_name>_<UTC timestamp>_<random suffix>.xlsx`; SQL text is never used in filenames.
+- `max_rows` overrides `REPORT_MAX_ROWS` for one call; `0` means no limit. In join reports, `max_rows` also limits the rows read from dataset 1.
+- The path is local to the MCP server. In HTTP mode the client must access the same filesystem or share the directory.
 
 ### Query safety
 
-`run_query` always enforces a single read-only statement:
+Both `run_query` and `generate_report` always enforce a single read-only statement:
 
 - Only `SELECT` or `WITH` may be the first keyword.
 - `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `EXEC`, `EXECUTE`, `CREATE`, `MERGE`, `SELECT ... INTO`, `DBCC`, `BACKUP`, `RESTORE`, `SHUTDOWN`, `GRANT`, `REVOKE`, `DENY`, and `xp_*` are rejected.
 - Multiple statements are rejected.
 - Keywords inside comments or string literals are ignored.
-- Rows are limited with `SET ROWCOUNT <limit>` and the session is reset with `SET ROWCOUNT 0`.
+- `run_query` rows are limited with `SET ROWCOUNT <limit>` and the session is reset with `SET ROWCOUNT 0`. Reports use `SET ROWCOUNT` only when `max_rows` or `REPORT_MAX_ROWS` sets a positive limit.
 
 The `readonly` profile field is informational only. Setting it to `false` does **not** enable writes.
 
@@ -459,7 +508,7 @@ docker run --name mssql2022 \
   -d mcr.microsoft.com/mssql/server:2022-latest
 ```
 
-Then create a profile pointing to `127.0.0.1` with `tds_version: "7.4"` and use `list_tables`, `describe_table`, or `run_query`. Add `encryption: "require"` to test TLS. Remove the container with `docker rm -f mssql2022` when finished.
+Then create a profile pointing to `127.0.0.1` with `tds_version: "7.4"` and use `list_tables`, `describe_table`, `run_query`, or `generate_report`. Add `encryption: "require"` to test TLS. Remove the container with `docker rm -f mssql2022` when finished.
 
 ## Security notes
 

@@ -37,3 +37,7 @@ class InvalidLimitError(MssqlLegacyError):
 
 class InvalidArgumentError(MssqlLegacyError):
     """Raised when a tool argument is empty or out of range."""
+
+
+class ReportError(MssqlLegacyError):
+    """Raised when a report file cannot be generated or written."""

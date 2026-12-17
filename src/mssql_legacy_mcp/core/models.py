@@ -235,3 +235,28 @@ class JoinQueryResult(BaseModel):
     matched_count: int
     unmatched_count: int
     returned_count: int
+
+
+class ReportResult(BaseModel):
+    """Metadata for an Excel report written to disk.
+
+    Report rows are intentionally not included: the tool returns only the file
+    location and a small summary so large datasets do not flood the MCP client.
+    """
+
+    connection_name: str
+    join_connection: str | None = None
+    path: str
+    filename: str
+    sheet_name: str
+    columns: list[str]
+    row_count: int
+    truncated: bool
+    size_bytes: int
+    generated_at: datetime
+    max_rows: int | None = None
+    dataset1_count: int | None = None
+    dataset2_count: int | None = None
+    matched_count: int | None = None
+    unmatched_count: int | None = None
+    returned_count: int | None = None
