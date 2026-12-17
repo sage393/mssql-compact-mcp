@@ -58,10 +58,10 @@ def configure_profiles(
 def assert_thin_borders(worksheet: Any, max_row: int, max_col: int) -> None:
     for row in worksheet.iter_rows(min_row=1, max_row=max_row, min_col=1, max_col=max_col):
         for cell in row:
-            assert cell.border.left.style == "thin"
-            assert cell.border.right.style == "thin"
-            assert cell.border.top.style == "thin"
-            assert cell.border.bottom.style == "thin"
+            for side_name in ("left", "right", "top", "bottom"):
+                side = getattr(cell.border, side_name)
+                assert side.style == "thin"
+                assert side.color.rgb == "FF000000"
 
 
 @pytest.mark.parametrize(
@@ -152,7 +152,7 @@ def test_report_borders_every_used_cell_including_empty_values(
     workbook.close()
 
 
-def test_report_header_is_styled_and_frozen(
+def test_report_header_is_bold_and_frozen(
     service: DbExplorerService,
     write_connections: Callable[[dict[str, dict[str, Any]]], None],
     fake_pymssql: Any,
@@ -166,11 +166,11 @@ def test_report_header_is_styled_and_frozen(
     worksheet = workbook[result.sheet_name]
     header = worksheet["A1"]
     assert header.font.bold is True
-    assert header.fill.fill_type == "solid"
-    assert header.alignment.horizontal == "center"
+    assert header.fill.fill_type is None
+    assert header.alignment.horizontal is None
     assert worksheet.freeze_panes == "A2"
     assert worksheet.auto_filter.ref == "A1:B2"
-    assert worksheet.sheet_view.showGridLines is False
+    assert worksheet.sheet_view.showGridLines is True
     assert worksheet.column_dimensions["A"].width >= 10
     workbook.close()
 

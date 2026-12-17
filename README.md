@@ -451,10 +451,10 @@ Example response (no row values):
 
 Formatting:
 
-- Thin borders on every used cell, including empty values within the used range.
-- Bold white header on a dark fill, centered, with wrap text.
+- Thin black borders on every used cell, including empty values within the used range.
+- Bold headers without fill or special alignment.
 - Headers are normalized by replacing underscores with spaces while preserving case (`id_gestion` becomes `id gestion`). Duplicate headers get a numeric suffix.
-- Frozen header row, autofilter, hidden gridlines, and auto-sized columns (capped at 60 characters).
+- Frozen header row, autofilter, visible Excel gridlines, and auto-sized columns (capped at 60 characters).
 - Native date/time and numeric cells; binary values become base64 text; illegal Excel characters are removed; formula-like text is prefixed with `'`.
 - `REPORT_OUTPUT_DIR` is created automatically. Filenames are `<report_name>_<UTC timestamp>_<random suffix>.xlsx`; SQL text is never used in filenames.
 - `max_rows` overrides `REPORT_MAX_ROWS` for one call; `0` means no limit. In join reports, `max_rows` also limits the rows read from dataset 1.

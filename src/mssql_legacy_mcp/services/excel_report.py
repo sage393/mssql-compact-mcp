@@ -1,8 +1,8 @@
 """Excel report generation helpers.
 
 The writer uses openpyxl in write-only mode to keep memory usage low for large
-reports. Every cell in the used range receives a thin border, and headers are
-normalized by replacing underscores with spaces while preserving their case.
+reports. Every cell in the used range receives a thin black border, and headers
+are normalized by replacing underscores with spaces while preserving their case.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from uuid import UUID
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
 _MAX_CELL_LENGTH = 32_767
@@ -31,16 +31,14 @@ _DATETIME_FORMAT = "yyyy-mm-dd hh:mm:ss"
 _DATE_FORMAT = "yyyy-mm-dd"
 _TIME_FORMAT = "hh:mm:ss"
 
-_THIN_SIDE = Side(style="thin", color="B0B0B0")
+_THIN_SIDE = Side(style="thin", color="FF000000")
 _CELL_BORDER = Border(
     left=_THIN_SIDE,
     right=_THIN_SIDE,
     top=_THIN_SIDE,
     bottom=_THIN_SIDE,
 )
-_HEADER_FILL = PatternFill(fill_type="solid", fgColor="1F4E78")
-_HEADER_FONT = Font(bold=True, color="FFFFFF")
-_HEADER_ALIGNMENT = Alignment(horizontal="center", vertical="center", wrap_text=True)
+_HEADER_FONT = Font(bold=True)
 _DATA_ALIGNMENT = Alignment(vertical="top")
 
 
@@ -163,8 +161,6 @@ def _styled_cell(worksheet: Any, value: Any, *, header: bool) -> WriteOnlyCell:
     cell.border = _CELL_BORDER
     if header:
         cell.font = _HEADER_FONT
-        cell.fill = _HEADER_FILL
-        cell.alignment = _HEADER_ALIGNMENT
     else:
         cell.alignment = _DATA_ALIGNMENT
     return cell
@@ -185,7 +181,7 @@ def write_excel_report(
 
     workbook = Workbook(write_only=True)
     worksheet = workbook.create_sheet(title=sanitize_sheet_name(sheet_name))
-    worksheet.sheet_view.showGridLines = False
+    worksheet.sheet_view.showGridLines = True
     worksheet.freeze_panes = "A2"
 
     widths = [max(len(str(column)), _MIN_COLUMN_WIDTH - 2) for column in columns]
