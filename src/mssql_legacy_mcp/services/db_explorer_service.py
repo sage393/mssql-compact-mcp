@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import math
 import re
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -20,6 +21,7 @@ from ..core.errors import (
 from ..core.models import (
     ColumnInfo,
     ConnectionSummary,
+    JoinQueryResult,
     QueryResult,
     ResetReport,
     TableDescription,
@@ -195,6 +197,194 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+def _quote_identifier(name: str) -> str:
+    return "[" + name.replace("]", "]]") + "]"
+
+
+def _quote_sql_string(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _format_join_literal(value: Any) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise InvalidArgumentError("Join keys must be finite numbers.")
+        return format(value, "f")
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise InvalidArgumentError("Join keys must be finite numbers.")
+        return repr(value)
+    if isinstance(value, datetime):
+        return _quote_sql_string(value.isoformat(sep=" "))
+    if isinstance(value, (date, time)):
+        return _quote_sql_string(value.isoformat())
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return "0x" + bytes(value).hex().upper()
+    if isinstance(value, UUID):
+        return _quote_sql_string(str(value))
+    return _quote_sql_string(str(value))
+
+
+def _hashable_join_key(value: Any) -> Any:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (bytearray, memoryview)):
+        return bytes(value)
+    try:
+        hash(value)
+    except TypeError:
+        return str(value)
+    return value
+
+
+def _skip_sql_trivia(sql: str, index: int) -> int:
+    length = len(sql)
+    while index < length:
+        if sql[index].isspace():
+            index += 1
+        elif sql.startswith("--", index):
+            newline = sql.find("\n", index + 2)
+            index = length if newline == -1 else newline + 1
+        elif sql.startswith("/*", index):
+            end = sql.find("*/", index + 2)
+            index = length if end == -1 else end + 2
+        else:
+            break
+    return index
+
+
+def _starts_with_cte(sql: str) -> bool:
+    index = _skip_sql_trivia(sql, 0)
+    if sql[index : index + 4].lower() != "with":
+        return False
+    following = index + 4
+    return following >= len(sql) or not (sql[following].isalnum() or sql[following] == "_")
+
+
+def _find_top_level_select(sql: str) -> int | None:
+    depth = 0
+    index = 0
+    length = len(sql)
+
+    while index < length:
+        character = sql[index]
+        next_character = sql[index + 1] if index + 1 < length else ""
+
+        if character == "-" and next_character == "-":
+            newline = sql.find("\n", index + 2)
+            index = length if newline == -1 else newline + 1
+            continue
+        if character == "/" and next_character == "*":
+            end = sql.find("*/", index + 2)
+            index = length if end == -1 else end + 2
+            continue
+        if character == "'":
+            index += 1
+            while index < length:
+                if sql[index] == "'":
+                    if index + 1 < length and sql[index + 1] == "'":
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                index += 1
+            continue
+        if character == "[":
+            index += 1
+            while index < length:
+                if sql[index] == "]":
+                    if index + 1 < length and sql[index + 1] == "]":
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                index += 1
+            continue
+        if character == '"':
+            index += 1
+            while index < length:
+                if sql[index] == '"':
+                    if index + 1 < length and sql[index + 1] == '"':
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                index += 1
+            continue
+        if character == "(":
+            depth += 1
+            index += 1
+            continue
+        if character == ")":
+            depth = max(0, depth - 1)
+            index += 1
+            continue
+        if depth == 0 and (character.isalpha() or character == "_"):
+            start = index
+            index += 1
+            while index < length and (sql[index].isalnum() or sql[index] in {"_", "$"}):
+                index += 1
+            if sql[start:index].lower() == "select":
+                return start
+            continue
+        index += 1
+
+    return None
+
+
+def _strip_trailing_terminator(sql: str) -> str:
+    stripped = sql.strip()
+    while stripped.endswith(";"):
+        stripped = stripped[:-1].rstrip()
+    return stripped
+
+
+def _build_join_filter_query(join_sql: str, target_key: str, keys: list[Any]) -> str:
+    statement = _strip_trailing_terminator(join_sql)
+    literal_list = ", ".join(_format_join_literal(key) for key in keys)
+    predicate = f"{_quote_identifier(target_key)} IN ({literal_list})"
+
+    if _starts_with_cte(statement):
+        select_index = _find_top_level_select(statement)
+        if select_index is not None:
+            cte_prefix = statement[:select_index].rstrip()
+            main_select = statement[select_index:].strip()
+            return (
+                f"{cte_prefix}, __mcp_dataset2 AS ({main_select}) "
+                f"SELECT * FROM __mcp_dataset2 WHERE {predicate}"
+            )
+
+    return f"SELECT * FROM ({statement}) AS __mcp_dataset2 WHERE {predicate}"
+
+
+def _find_column_index(columns: list[str], name: str, field_name: str) -> int:
+    if name in columns:
+        return columns.index(name)
+
+    lowered = name.lower()
+    matches = [index for index, column in enumerate(columns) if column.lower() == lowered]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise InvalidArgumentError(
+            f"'{field_name}' column '{name}' was not found in the query result."
+        )
+    raise InvalidArgumentError(f"'{field_name}' column '{name}' is ambiguous in the query result.")
+
+
+def _unique_column_name(base_name: str, taken: set[str]) -> str:
+    if base_name not in taken:
+        return base_name
+    suffix = 2
+    while f"{base_name}_{suffix}" in taken:
+        suffix += 1
+    return f"{base_name}_{suffix}"
+
+
 class DbExplorerService:
     """Application service that exposes safe database exploration operations."""
 
@@ -252,11 +442,41 @@ class DbExplorerService:
         connection_name: str,
         sql: str,
         limit: int = 100,
-    ) -> QueryResult:
+        *,
+        join_connection: str | None = None,
+        join_sql: str | None = None,
+        source_key: str | None = None,
+        target_key: str | None = None,
+        join_type: str = "left",
+        join_batch_size: int | None = None,
+    ) -> QueryResult | JoinQueryResult:
         validate_readonly_sql(sql)
         effective_limit = self._normalize_limit(limit)
-        profile = self._manager.get_profile(connection_name)
+        join_parameters = (join_connection, join_sql, source_key, target_key)
 
+        if any(value is not None for value in join_parameters):
+            return self._run_join_query(
+                connection_name=connection_name,
+                sql=sql,
+                effective_limit=effective_limit,
+                join_connection=join_connection,
+                join_sql=join_sql,
+                source_key=source_key,
+                target_key=target_key,
+                join_type=join_type,
+                join_batch_size=join_batch_size,
+            )
+
+        if isinstance(join_type, str) and join_type.strip().lower() != "left":
+            raise InvalidArgumentError(
+                "join_type requires join_connection, join_sql, source_key, and target_key."
+            )
+        if join_batch_size is not None:
+            raise InvalidArgumentError(
+                "join_batch_size requires join_connection, join_sql, source_key, and target_key."
+            )
+
+        profile = self._manager.get_profile(connection_name)
         columns, rows = self._repository.execute(profile, sql, row_limit=effective_limit)
         column_names = _dedupe_column_names(columns)
         serialized_rows = [
@@ -275,6 +495,186 @@ class DbExplorerService:
             limit=effective_limit,
             truncated=len(serialized_rows) >= effective_limit,
         )
+
+    def _run_join_query(
+        self,
+        *,
+        connection_name: str,
+        sql: str,
+        effective_limit: int,
+        join_connection: str | None,
+        join_sql: str | None,
+        source_key: str | None,
+        target_key: str | None,
+        join_type: str,
+        join_batch_size: int | None,
+    ) -> JoinQueryResult:
+        join_connection_name, join_statement, source_column, target_column = (
+            self._validate_join_arguments(
+                join_connection=join_connection,
+                join_sql=join_sql,
+                source_key=source_key,
+                target_key=target_key,
+            )
+        )
+        normalized_join_type = self._validate_join_type(join_type)
+        batch_size = self._resolve_join_batch_size(join_batch_size)
+        validate_readonly_sql(join_statement)
+
+        profile = self._manager.get_profile(connection_name)
+        join_profile = self._manager.get_profile(join_connection_name)
+
+        columns1, rows1 = self._repository.execute(profile, sql, row_limit=None)
+        column_names1 = _dedupe_column_names(columns1)
+        source_index = _find_column_index(column_names1, source_column, "source_key")
+
+        keys: list[Any] = []
+        seen_keys: set[Any] = set()
+        for row in rows1:
+            raw_key = row[source_index] if source_index < len(row) else None
+            if raw_key is None:
+                continue
+            normalized_key = _hashable_join_key(raw_key)
+            if normalized_key not in seen_keys:
+                seen_keys.add(normalized_key)
+                keys.append(raw_key)
+
+        dataset2_columns: list[str] = []
+        dataset2_rows: list[tuple[Any, ...]] = []
+        for start in range(0, len(keys), batch_size):
+            batch_keys = keys[start : start + batch_size]
+            filter_query = _build_join_filter_query(join_statement, target_column, batch_keys)
+            columns, rows = self._repository.execute(join_profile, filter_query, row_limit=None)
+            if not dataset2_columns and columns:
+                dataset2_columns = columns
+            dataset2_rows.extend(rows)
+
+        column_names2 = _dedupe_column_names(dataset2_columns)
+        append_columns: list[tuple[int, str]] = []
+        result_columns = list(column_names1)
+        taken_names = set(result_columns)
+        dataset2_index: dict[Any, list[tuple[Any, ...]]] = {}
+
+        if keys:
+            target_index = _find_column_index(column_names2, target_column, "target_key")
+            for index, column_name in enumerate(column_names2):
+                if index == target_index:
+                    continue
+                output_name = _unique_column_name(column_name, taken_names)
+                taken_names.add(output_name)
+                append_columns.append((index, output_name))
+                result_columns.append(output_name)
+
+            for row in dataset2_rows:
+                raw_target = row[target_index] if target_index < len(row) else None
+                if raw_target is None:
+                    continue
+                dataset2_index.setdefault(_hashable_join_key(raw_target), []).append(row)
+
+        serialized_rows: list[dict[str, Any]] = []
+        matched_count = 0
+        unmatched_count = 0
+        total_candidates = 0
+
+        for row in rows1:
+            values1 = [
+                row[index] if index < len(row) else None for index in range(len(column_names1))
+            ]
+            raw_source = values1[source_index]
+            matches = (
+                dataset2_index.get(_hashable_join_key(raw_source))
+                if raw_source is not None
+                else None
+            )
+
+            if matches:
+                matched_count += 1
+                for target_row in matches:
+                    total_candidates += 1
+                    if len(serialized_rows) >= effective_limit:
+                        continue
+                    combined = {
+                        column_name: _json_safe(value)
+                        for column_name, value in zip(column_names1, values1, strict=False)
+                    }
+                    for dataset2_column_index, output_name in append_columns:
+                        value = (
+                            target_row[dataset2_column_index]
+                            if dataset2_column_index < len(target_row)
+                            else None
+                        )
+                        combined[output_name] = _json_safe(value)
+                    serialized_rows.append(combined)
+            else:
+                unmatched_count += 1
+                if normalized_join_type == "left":
+                    total_candidates += 1
+                    if len(serialized_rows) < effective_limit:
+                        combined = {
+                            column_name: _json_safe(value)
+                            for column_name, value in zip(column_names1, values1, strict=False)
+                        }
+                        for _, output_name in append_columns:
+                            combined[output_name] = None
+                        serialized_rows.append(combined)
+
+        returned_count = len(serialized_rows)
+        return JoinQueryResult(
+            connection_name=connection_name,
+            join_connection=join_connection_name,
+            columns=result_columns,
+            rows=serialized_rows,
+            row_count=returned_count,
+            limit=effective_limit,
+            truncated=total_candidates > effective_limit,
+            dataset1_count=len(rows1),
+            dataset2_count=len(dataset2_rows),
+            matched_count=matched_count,
+            unmatched_count=unmatched_count,
+            returned_count=returned_count,
+        )
+
+    @staticmethod
+    def _validate_join_arguments(
+        *,
+        join_connection: str | None,
+        join_sql: str | None,
+        source_key: str | None,
+        target_key: str | None,
+    ) -> tuple[str, str, str, str]:
+        values = {
+            "join_connection": join_connection.strip() if isinstance(join_connection, str) else "",
+            "join_sql": join_sql.strip() if isinstance(join_sql, str) else "",
+            "source_key": source_key.strip() if isinstance(source_key, str) else "",
+            "target_key": target_key.strip() if isinstance(target_key, str) else "",
+        }
+        missing = [name for name, value in values.items() if not value]
+        if missing:
+            raise InvalidArgumentError(
+                "join_connection, join_sql, source_key, and target_key are required together "
+                "and must not be empty."
+            )
+        return (
+            values["join_connection"],
+            values["join_sql"],
+            values["source_key"],
+            values["target_key"],
+        )
+
+    @staticmethod
+    def _validate_join_type(join_type: str) -> str:
+        normalized = join_type.strip().lower() if isinstance(join_type, str) else ""
+        if normalized not in {"left", "inner"}:
+            raise InvalidArgumentError("join_type must be 'left' or 'inner'.")
+        return normalized
+
+    def _resolve_join_batch_size(self, join_batch_size: int | None) -> int:
+        batch_size = self._settings.join_batch_size if join_batch_size is None else join_batch_size
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+            raise InvalidArgumentError(
+                "join_batch_size must be an integer greater than or equal to 1."
+            )
+        return batch_size
 
     def _normalize_limit(self, limit: int) -> int:
         if limit < 1:

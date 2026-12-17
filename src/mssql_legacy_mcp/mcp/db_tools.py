@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -86,13 +86,51 @@ def register_tools(mcp: FastMCP, service: DbExplorerService) -> None:
         connection_name: str,
         sql: str,
         limit: int = 100,
+        join_connection: str | None = None,
+        join_sql: str | None = None,
+        source_key: str | None = None,
+        target_key: str | None = None,
+        join_type: Literal["left", "inner"] = "left",
+        join_batch_size: int | None = None,
     ) -> dict[str, Any]:
         """Run a single read-only SELECT/WITH query.
 
-        Write and DDL statements are always rejected. Row limiting uses
-        ``SET ROWCOUNT`` for SQL Server 2000 compatibility instead of
+        Omit all join parameters for a normal query. Provide
+        ``join_connection``, ``join_sql``, ``source_key`` and ``target_key``
+        together to match dataset 1 against dataset 2 in Python. Write, DDL,
+        EXEC and multi-statement queries are always rejected. Row limiting
+        uses ``SET ROWCOUNT`` for SQL Server 2000 compatibility instead of
         ``OFFSET/FETCH`` or ``ROW_NUMBER()``.
+
+        Joined results include ``columns``, ``rows``, ``row_count``,
+        ``limit``, ``truncated``, ``dataset1_count``, ``dataset2_count``,
+        ``matched_count``, ``unmatched_count`` and ``returned_count``.
+        Column names from dataset 2 that collide with dataset 1 are suffixed.
+
+        Args:
+            connection_name: Connection profile for dataset 1 (``sql``).
+            sql: Single read-only SELECT/WITH query for dataset 1.
+            limit: Maximum returned rows. In join mode, applies to the final
+                joined result.
+            join_connection: Optional connection profile for dataset 2. It can
+                be the same profile or a different one.
+            join_sql: Optional single read-only SELECT/WITH query for dataset 2.
+            source_key: Column name in dataset 1 used for matching.
+            target_key: Column name in dataset 2 used for matching.
+            join_type: Join type, either ``left`` or ``inner``.
+            join_batch_size: Optional number of keys sent per ``IN (...)``
+                query to dataset 2. Defaults to ``JOIN_BATCH_SIZE``.
         """
 
         with _tool_errors("run_query"):
-            return service.run_query(connection_name, sql, limit).model_dump(mode="json")
+            return service.run_query(
+                connection_name,
+                sql,
+                limit,
+                join_connection=join_connection,
+                join_sql=join_sql,
+                source_key=source_key,
+                target_key=target_key,
+                join_type=join_type,
+                join_batch_size=join_batch_size,
+            ).model_dump(mode="json")

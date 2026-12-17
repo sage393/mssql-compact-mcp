@@ -30,6 +30,21 @@ def test_registers_required_tools(service: DbExplorerService) -> None:
     assert {tool.name for tool in tools} == EXPECTED_TOOLS
 
 
+def test_run_query_schema_documents_join_parameters(service: DbExplorerService) -> None:
+    mcp = FastMCP("test")
+    register_tools(mcp, service)
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+    properties = tools["run_query"].parameters["properties"]
+
+    assert "dataset 1" in properties["source_key"]["description"]
+    assert "dataset 2" in properties["target_key"]["description"]
+    assert "same profile or a different one" in properties["join_connection"]["description"]
+    assert "final" in properties["limit"]["description"]
+    assert properties["join_type"]["enum"] == ["left", "inner"]
+    assert "JOIN_BATCH_SIZE" in properties["join_batch_size"]["description"]
+
+
 def test_tool_translates_domain_errors_to_tool_errors(
     service: DbExplorerService,
 ) -> None:

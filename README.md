@@ -16,6 +16,7 @@ This is a conceptual/reference implementation focused on read-only exploration a
 - Hot reload of `.env` and `connections.json` through `reload_connections` or `POST /admin/reload`.
 - Strict read-only SQL policy for every query, regardless of the profile's `readonly` flag.
 - Row limiting with `SET ROWCOUNT`, compatible with SQL Server 2000 (no `OFFSET/FETCH` or `ROW_NUMBER()`).
+- Optional in-memory left/inner join between two read-only queries, including queries against different profiles.
 - Credential-free connection listings.
 - Persistent server log with a configurable level and file path.
 - Health and administration endpoints in FastAPI.
@@ -57,6 +58,7 @@ cp .env.example .env
 | `MAX_LIMIT` | `1000` | Maximum accepted row limit. Larger values are clamped. |
 | `DEFAULT_LOGIN_TIMEOUT` | `15` | Login timeout in seconds when a profile does not set one. |
 | `DEFAULT_QUERY_TIMEOUT` | `30` | Query timeout in seconds when a profile does not set one. |
+| `JOIN_BATCH_SIZE` | `500` | Maximum number of keys sent in each `IN (...)` query for the second dataset of a joined `run_query`. |
 | `LOG_LEVEL` | `WARNING` | Minimum server log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
 | `LOG_FILE` | `mssql-legacy-mcp.log` next to `DB_CONFIG_PATH` | Log file path. Relative paths resolve from the working directory. |
 
@@ -395,7 +397,19 @@ NSSM or WinSW.
 | `reload_connections()` | Closes connections, reloads `.env` and `connections.json`, and returns each profile's status. |
 | `list_tables(connection_name, schema="dbo")` | Lists tables and views using `INFORMATION_SCHEMA.TABLES`. |
 | `describe_table(connection_name, table_name, schema="dbo")` | Returns columns, types, lengths/precision, nullability, defaults, and primary keys. |
-| `run_query(connection_name, sql, limit=100)` | Runs one read-only `SELECT`/`WITH` query with a `SET ROWCOUNT` limit. |
+| `run_query(connection_name, sql, limit=100, join_connection=None, join_sql=None, source_key=None, target_key=None, join_type="left", join_batch_size=None)` | Runs one read-only `SELECT`/`WITH` query with a `SET ROWCOUNT` limit, optionally joining a second read-only dataset in Python. |
+
+### Joined queries
+
+`run_query` can join two read-only datasets in a single tool call:
+
+- `sql` runs against `connection_name` and is the first dataset.
+- `join_sql` runs against `join_connection` and is the second dataset. The profiles can be the same or different (for example, SQL Server 2000 with `tds_version: "7.1"`).
+- `source_key` and `target_key` identify the join columns in the first and second datasets.
+- `join_type` is `"left"` (default) or `"inner"`.
+- `join_batch_size` overrides `JOIN_BATCH_SIZE` for this call.
+
+Both queries pass the read-only SQL policy. Unique non-null `source_key` values are sent to the second dataset through one or more read-only queries using `<target_key> IN (...)`. Numeric keys are formatted without quotes and string values escape single quotes as `''`. The match is performed in Python and returns the usual `columns`, `rows`, `row_count`, `limit`, and `truncated` fields plus `dataset1_count`, `dataset2_count`, `matched_count`, `unmatched_count`, and `returned_count`. Column names from the second dataset that collide with the first dataset are suffixed (`_2`, `_3`, ...); the second dataset's key column is not duplicated.
 
 ### Query safety
 

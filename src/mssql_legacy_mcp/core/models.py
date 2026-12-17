@@ -218,3 +218,20 @@ class QueryResult(BaseModel):
     row_count: int
     limit: int
     truncated: bool
+
+
+class JoinQueryResult(BaseModel):
+    """Serializable result of a read-only query joined in Python."""
+
+    connection_name: str
+    join_connection: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    limit: int
+    truncated: bool
+    dataset1_count: int
+    dataset2_count: int
+    matched_count: int
+    unmatched_count: int
+    returned_count: int
