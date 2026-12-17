@@ -516,3 +516,7 @@ Then create a profile pointing to `127.0.0.1` with `tds_version: "7.4"` and use 
 - Use a database account with read-only permissions on the target database.
 - The server never returns passwords or full connection URLs through MCP or admin endpoints.
 - `POST /admin/reload` is unauthenticated; bind the server to `127.0.0.1` or put it behind an authenticated reverse proxy when exposing it to a network.
+
+## License
+
+MIT License. Copyright (c) 2026 Samuel González <sage393@gmail.com>. See [LICENSE](LICENSE).

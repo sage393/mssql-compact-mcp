@@ -3,6 +3,8 @@ name = "mssql-legacy-mcp"
 version = "0.1.0"
 description = "Read-only MCP server for Microsoft SQL Server 2000 through 2025 and Azure SQL"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Samuel González", email = "sage393@gmail.com" }
 ]
