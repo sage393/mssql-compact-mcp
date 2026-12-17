@@ -7,8 +7,8 @@ from typing import Any
 
 from starlette.testclient import TestClient
 
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.main import create_app
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.main import create_app
 
 
 def test_health_admin_and_mcp_endpoints(

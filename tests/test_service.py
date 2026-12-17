@@ -10,12 +10,12 @@ from uuid import UUID
 
 import pytest
 
-from mssql_legacy_mcp.core.errors import (
+from mssql_compact_mcp.core.errors import (
     InvalidLimitError,
     SqlValidationError,
     TableNotFoundError,
 )
-from mssql_legacy_mcp.services.db_explorer_service import DbExplorerService
+from mssql_compact_mcp.services.db_explorer_service import DbExplorerService
 
 
 def configure_profile(

@@ -742,7 +742,7 @@ wheels = [
 ]
 
 [[package]]
-name = "mssql-legacy-mcp"
+name = "mssql-compact-mcp"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

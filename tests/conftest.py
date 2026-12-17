@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.core.connection_manager import ConnectionManager
-from mssql_legacy_mcp.core.models import ResolvedConnection
-from mssql_legacy_mcp.repositories import sqlserver_repository
-from mssql_legacy_mcp.repositories.sqlserver_repository import SqlServerRepository
-from mssql_legacy_mcp.services.db_explorer_service import DbExplorerService
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.core.connection_manager import ConnectionManager
+from mssql_compact_mcp.core.models import ResolvedConnection
+from mssql_compact_mcp.repositories import sqlserver_repository
+from mssql_compact_mcp.repositories.sqlserver_repository import SqlServerRepository
+from mssql_compact_mcp.services.db_explorer_service import DbExplorerService
 
 QueryResult = tuple[list[str], list[tuple[Any, ...]]]
 QueryHandler = Callable[[str, tuple[Any, ...] | None], QueryResult | None]

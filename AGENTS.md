@@ -2,12 +2,12 @@
 
 ## Project
 
-`mssql-legacy-mcp` is a conceptual, read-only MCP server for Microsoft SQL Server
+`mssql-compact-mcp` is a conceptual, read-only MCP server for Microsoft SQL Server
 2000 through 2025 and Azure SQL (SQL authentication only). It combines FastAPI,
 FastMCP, and `pymssql`/FreeTDS.
 
-Keep the package name, version `0.1.0`, and the `pymssql` driver unchanged
-unless the user explicitly asks for a migration.
+Keep the package name `mssql-compact-mcp`, version `0.1.0`, and the `pymssql`
+driver unchanged unless the user explicitly asks for a migration.
 
 ## Commands
 
@@ -32,31 +32,31 @@ Build and run:
 
 ```bash
 uv build
-uv run mssql-legacy-mcp
-uv run mssql-legacy-mcp-stdio
+uv run mssql-compact-mcp
+uv run mssql-compact-mcp-stdio
 ```
 
 ## Architecture
 
-- `src/mssql_legacy_mcp/core/config.py`: application settings and `.env` loading.
-- `src/mssql_legacy_mcp/core/logging.py`: log level, log file resolution, stderr
+- `src/mssql_compact_mcp/core/config.py`: application settings and `.env` loading.
+- `src/mssql_compact_mcp/core/logging.py`: log level, log file resolution, stderr
   and rotating file handlers.
-- `src/mssql_legacy_mcp/core/models.py`: Pydantic models, TDS and encryption types.
-- `src/mssql_legacy_mcp/core/connection_manager.py`: profile loading, URL/field
+- `src/mssql_compact_mcp/core/models.py`: Pydantic models, TDS and encryption types.
+- `src/mssql_compact_mcp/core/connection_manager.py`: profile loading, URL/field
   precedence, `${VAR}` interpolation, caching, and hot reload.
-- `src/mssql_legacy_mcp/repositories/sqlserver_repository.py`: `pymssql`
+- `src/mssql_compact_mcp/repositories/sqlserver_repository.py`: `pymssql`
   connections, metadata queries, `SET ROWCOUNT`, and retry behavior.
-- `src/mssql_legacy_mcp/services/db_explorer_service.py`: read-only SQL validation,
+- `src/mssql_compact_mcp/services/db_explorer_service.py`: read-only SQL validation,
   row-limit handling, JSON-safe result serialization, Python-side joins, and
   report orchestration.
-- `src/mssql_legacy_mcp/services/excel_report.py`: Excel writer, header
+- `src/mssql_compact_mcp/services/excel_report.py`: Excel writer, header
   normalization, cell typing, borders, and filename/sheet sanitization.
-- `src/mssql_legacy_mcp/mcp/db_tools.py`: the six MCP tools and `ToolError` mapping.
-- `src/mssql_legacy_mcp/wiring.py`: shared connection manager and service
+- `src/mssql_compact_mcp/mcp/db_tools.py`: the six MCP tools and `ToolError` mapping.
+- `src/mssql_compact_mcp/wiring.py`: shared connection manager and service
   construction for the HTTP and stdio entrypoints.
-- `src/mssql_legacy_mcp/stdio.py`: stdio transport entrypoint for local MCP
+- `src/mssql_compact_mcp/stdio.py`: stdio transport entrypoint for local MCP
   clients that launch the process themselves.
-- `src/mssql_legacy_mcp/main.py`: FastAPI application, `/health`, `/admin/*`, and
+- `src/mssql_compact_mcp/main.py`: FastAPI application, `/health`, `/admin/*`, and
   FastMCP mounted at `/mcp`.
 - `tests/conftest.py`: fake `pymssql` fixtures. The test suite never needs a live
   SQL Server.

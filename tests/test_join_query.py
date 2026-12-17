@@ -13,11 +13,11 @@ import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.core.errors import InvalidArgumentError, SqlValidationError
-from mssql_legacy_mcp.core.models import JoinQueryResult, QueryResult
-from mssql_legacy_mcp.mcp.db_tools import register_tools
-from mssql_legacy_mcp.services.db_explorer_service import DbExplorerService
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.core.errors import InvalidArgumentError, SqlValidationError
+from mssql_compact_mcp.core.models import JoinQueryResult, QueryResult
+from mssql_compact_mcp.mcp.db_tools import register_tools
+from mssql_compact_mcp.services.db_explorer_service import DbExplorerService
 
 
 def configure_profiles(

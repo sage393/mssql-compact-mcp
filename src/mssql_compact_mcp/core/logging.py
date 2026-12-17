@@ -9,8 +9,8 @@ from pathlib import Path
 
 from .config import Settings
 
-LOGGER_NAME = "mssql_legacy_mcp"
-DEFAULT_LOG_FILENAME = "mssql-legacy-mcp.log"
+LOGGER_NAME = "mssql_compact_mcp"
+DEFAULT_LOG_FILENAME = "mssql-compact-mcp.log"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 MAX_LOG_BYTES = 5_000_000
 LOG_BACKUP_COUNT = 3

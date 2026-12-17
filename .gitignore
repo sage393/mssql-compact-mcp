@@ -22,4 +22,4 @@ reports/
 .ruff_cache/
 
 # Server logs
-mssql-legacy-mcp.log*
+mssql-compact-mcp.log*

@@ -9,8 +9,8 @@ import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
-from mssql_legacy_mcp.mcp.db_tools import register_tools
-from mssql_legacy_mcp.services.db_explorer_service import DbExplorerService
+from mssql_compact_mcp.mcp.db_tools import register_tools
+from mssql_compact_mcp.services.db_explorer_service import DbExplorerService
 
 EXPECTED_TOOLS = {
     "list_connections",
@@ -77,7 +77,7 @@ def test_tool_failure_is_logged_without_sql_text(
             records.append(record)
 
     handler = CaptureHandler()
-    package_logger = logging.getLogger("mssql_legacy_mcp")
+    package_logger = logging.getLogger("mssql_compact_mcp")
     package_logger.addHandler(handler)
     try:
         mcp = FastMCP("test")

@@ -16,17 +16,17 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from openpyxl import load_workbook
 
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.core.errors import (
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.core.errors import (
     InvalidArgumentError,
     InvalidLimitError,
     ReportError,
     SqlValidationError,
 )
-from mssql_legacy_mcp.core.models import ReportResult
-from mssql_legacy_mcp.mcp.db_tools import register_tools
-from mssql_legacy_mcp.services.db_explorer_service import DbExplorerService
-from mssql_legacy_mcp.services.excel_report import (
+from mssql_compact_mcp.core.models import ReportResult
+from mssql_compact_mcp.mcp.db_tools import register_tools
+from mssql_compact_mcp.services.db_explorer_service import DbExplorerService
+from mssql_compact_mcp.services.excel_report import (
     normalize_header,
     normalize_headers,
     sanitize_report_name,

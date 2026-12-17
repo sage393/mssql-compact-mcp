@@ -1,11 +1,14 @@
-# MSSQL Legacy MCP
+# MSSQL Compact MCP
 
 A Python MCP server for exploring Microsoft SQL Server databases from **SQL Server 2000 through 2025**, plus **Azure SQL Database** and **Azure SQL Managed Instance** with SQL authentication. It uses [`pymssql`](https://pypi.org/project/pymssql/) with a configurable FreeTDS `tds_version` per connection profile, and exposes its tools over Streamable HTTP with FastMCP mounted inside FastAPI.
+
+It is designed to reduce LLM token usage: strict `SELECT`-only access, `SET ROWCOUNT` limits, compact result payloads, and Excel exports that keep large query outputs out of the model context.
 
 This is a conceptual/reference implementation focused on read-only exploration and legacy compatibility. It is not hardened for production deployment.
 
 ## Features
 
+- Token-efficient design: strict read-only SQL policy, row limits, compact responses, and Excel reports for large results.
 - Connection profiles defined by `mssql://` URL, individual host/port fields, or both.
 - `${VAR_NAME}` interpolation in URLs and individual fields.
 - Explicit fields override values parsed from the URL.
@@ -33,13 +36,13 @@ This is a conceptual/reference implementation focused on read-only exploration a
 ## Install
 
 ```bash
-git clone https://github.com/sage393/mssql_legacy_mcp.git
-cd mssql_legacy_mcp
+git clone https://github.com/sage393/mssql_compact_mcp.git
+cd mssql_compact_mcp
 uv sync
 ```
 
-The repository directory uses underscores (`mssql_legacy_mcp`); the package and
-console scripts use hyphens (`mssql-legacy-mcp`).
+The repository directory uses underscores (`mssql_compact_mcp`); the package and
+console scripts use hyphens (`mssql-compact-mcp`).
 
 ## Configuration
 
@@ -63,7 +66,7 @@ cp .env.example .env
 | `REPORT_OUTPUT_DIR` | `./reports` | Directory where `generate_report` writes `.xlsx` files. Relative paths resolve from the working directory. |
 | `REPORT_MAX_ROWS` | `0` | Maximum rows exported by `generate_report`. `0` means no limit. |
 | `LOG_LEVEL` | `WARNING` | Minimum server log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. |
-| `LOG_FILE` | `mssql-legacy-mcp.log` next to `DB_CONFIG_PATH` | Log file path. Relative paths resolve from the working directory. |
+| `LOG_FILE` | `mssql-compact-mcp.log` next to `DB_CONFIG_PATH` | Log file path. Relative paths resolve from the working directory. |
 
 ### 2. Connection profiles
 
@@ -213,19 +216,19 @@ This flag is optional and does not replace the SQL validator. `run_query` and `g
 ```bash
 cp .env.example .env
 cp connections.example.json connections.json
-uv run mssql-legacy-mcp
+uv run mssql-compact-mcp
 ```
 
 Alternative:
 
 ```bash
-uv run uvicorn mssql_legacy_mcp.main:app --host 127.0.0.1 --port 8000
+uv run uvicorn mssql_compact_mcp.main:app --host 127.0.0.1 --port 8000
 ```
 
 Or:
 
 ```bash
-uv run python -m mssql_legacy_mcp
+uv run python -m mssql_compact_mcp
 ```
 
 Endpoints:
@@ -243,7 +246,7 @@ MCP clients that launch servers as child processes can use the stdio entrypoint
 instead of HTTP:
 
 ```bash
-uv run mssql-legacy-mcp-stdio
+uv run mssql-compact-mcp-stdio
 ```
 
 The client speaks MCP over `stdin`/`stdout` and stops the process when it exits.
@@ -280,15 +283,15 @@ let OpenCode start and stop the process itself:
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "mssql_legacy": {
+      "mssql_compact": {
         "type": "local",
         "command": [
           "uv", "run",
           "--no-sync",
-          "--project", "C:\\mssql_legacy_mcp",
-          "mssql-legacy-mcp-stdio"
+          "--project", "C:\\mssql_compact_mcp",
+          "mssql-compact-mcp-stdio"
         ],
-        "cwd": "C:\\mssql_legacy_mcp",
+        "cwd": "C:\\mssql_compact_mcp",
         "protocol": "legacy",
         "timeout": {
           "startup": 30000,
@@ -303,7 +306,7 @@ let OpenCode start and stop the process itself:
 Or register it from the CLI:
 
 ```bash
-opencode mcp add mssql_legacy -- uv run --no-sync --project /path/to/mssql_legacy_mcp mssql-legacy-mcp-stdio
+opencode mcp add mssql_compact -- uv run --no-sync --project /path/to/mssql_compact_mcp mssql-compact-mcp-stdio
 ```
 
 Notes:
@@ -316,7 +319,7 @@ Notes:
 - `protocol: "legacy"` skips the `2026-07-28` probe; FastMCP currently answers
   with the classic `initialize` handshake.
 - Use the absolute path to `uv`, or point `command` at
-  `.venv/Scripts/mssql-legacy-mcp-stdio.exe` on Windows, when OpenCode does not
+  `.venv/Scripts/mssql-compact-mcp-stdio.exe` on Windows, when OpenCode does not
   inherit your shell `PATH`.
 - Add `"disabled": true` to keep the server configured without starting it, then
   connect on demand from `/mcps`.
@@ -331,7 +334,7 @@ To keep using the HTTP server instead, configure a `remote` server:
 {
   "mcp": {
     "servers": {
-      "mssql_legacy": {
+      "mssql_compact": {
         "type": "remote",
         "url": "http://127.0.0.1:8000/mcp",
         "oauth": false,
@@ -345,12 +348,12 @@ To keep using the HTTP server instead, configure a `remote` server:
 ### Logs and troubleshooting
 
 The server writes its own diagnostics to a rotating file. By default it is
-`mssql-legacy-mcp.log` next to `connections.json`:
+`mssql-compact-mcp.log` next to `connections.json`:
 
 ```text
-./mssql-legacy-mcp.log
-C:\mssql_legacy_mcp\mssql-legacy-mcp.log
-C:\ProgramData\mssql_legacy_mcp\mssql-legacy-mcp.log
+./mssql-compact-mcp.log
+C:\mssql_compact_mcp\mssql-compact-mcp.log
+C:\ProgramData\mssql_compact_mcp\mssql-compact-mcp.log
 ```
 
 Set `LOG_FILE` to use another path, and `LOG_LEVEL` to change verbosity. The
@@ -368,13 +371,13 @@ It never records passwords, credential-bearing URLs, SQL text, or row values.
 Tail the log on Windows:
 
 ```powershell
-Get-Content .\mssql-legacy-mcp.log -Tail 50 -Wait
+Get-Content .\mssql-compact-mcp.log -Tail 50 -Wait
 ```
 
 On Linux or macOS:
 
 ```bash
-tail -f mssql-legacy-mcp.log
+tail -f mssql-compact-mcp.log
 ```
 
 Tool errors are also returned to the MCP client and appear in the conversation
@@ -388,7 +391,7 @@ opencode debug paths log
 That command prints the directory that contains `opencode.log` on any platform.
 
 The console script and the stdio entrypoint configure file logging. Starting
-`uvicorn mssql_legacy_mcp.main:app` directly only writes to the console; if you
+`uvicorn mssql_compact_mcp.main:app` directly only writes to the console; if you
 run the HTTP server as a Windows service, configure stdout/stderr redirection in
 NSSM or WinSW.
 

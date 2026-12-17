@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.core.logging import (
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.core.logging import (
     DEFAULT_LOG_FILENAME,
     LOGGER_NAME,
     configure_logging,
     resolve_log_file,
     resolve_log_level,
 )
-from mssql_legacy_mcp.core.models import ResolvedConnection
+from mssql_compact_mcp.core.models import ResolvedConnection
 
 logger = logging.getLogger(f"{LOGGER_NAME}.test")
 

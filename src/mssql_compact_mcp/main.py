@@ -38,14 +38,16 @@ def create_app(
     resolved_settings = settings if settings is not None else factory()
     manager, service = build_service(resolved_settings, settings_factory=factory)
 
-    mcp = FastMCP("mssql-legacy-mcp")
+    mcp = FastMCP("mssql-compact-mcp")
     register_tools(mcp, service)
     mcp_app = mcp.http_app(path="/mcp")
 
     app = FastAPI(
-        title="MSSQL Legacy MCP",
+        title="MSSQL Compact MCP",
         description=(
-            "Read-only MCP server for Microsoft SQL Server 2000 through 2025 and Azure SQL."
+            "Token-efficient read-only MCP server for Microsoft SQL Server 2000 through "
+            "2025 and Azure SQL with strict SELECT-only queries, SET ROWCOUNT limits, "
+            "compact results, and Excel exports."
         ),
         version=APP_VERSION,
         lifespan=combine_lifespans(mcp_app.lifespan),
@@ -57,7 +59,7 @@ def create_app(
     @app.get("/", include_in_schema=False)
     def index() -> dict[str, str]:
         return {
-            "name": "MSSQL Legacy MCP",
+            "name": "MSSQL Compact MCP",
             "health": "/health",
             "connections": "/admin/connections",
             "reload": "/admin/reload",
@@ -95,7 +97,7 @@ def run() -> None:
     settings = get_settings()
     configure_logging(settings)
     logger.info(
-        "Starting MSSQL Legacy MCP %s over HTTP on %s:%s (config: %s)",
+        "Starting MSSQL Compact MCP %s over HTTP on %s:%s (config: %s)",
         APP_VERSION,
         settings.mcp_host,
         settings.mcp_port,

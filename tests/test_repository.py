@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from mssql_legacy_mcp.core.models import ResolvedConnection
-from mssql_legacy_mcp.repositories.sqlserver_repository import SqlServerRepository
+from mssql_compact_mcp.core.models import ResolvedConnection
+from mssql_compact_mcp.repositories.sqlserver_repository import SqlServerRepository
 
 
 def test_connect_passes_tds_version_and_timeouts(
@@ -39,7 +39,7 @@ def test_connect_passes_tds_version_and_timeouts(
             "timeout": 13,
             "charset": "UTF-8",
             "autocommit": True,
-            "appname": "mssql-legacy-mcp",
+            "appname": "mssql-compact-mcp",
         }
     ]
 

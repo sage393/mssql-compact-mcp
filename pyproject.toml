@@ -1,7 +1,7 @@
 [project]
-name = "mssql-legacy-mcp"
+name = "mssql-compact-mcp"
 version = "0.1.0"
-description = "Read-only MCP server for Microsoft SQL Server 2000 through 2025 and Azure SQL"
+description = "Token-efficient read-only MCP server for Microsoft SQL Server 2000–2025 and Azure SQL. Strict SELECT-only access, SET ROWCOUNT limits, compact results, and Excel exports keep large query outputs out of the LLM context."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -20,8 +20,8 @@ dependencies = [
 ]
 
 [project.scripts]
-mssql-legacy-mcp = "mssql_legacy_mcp.main:run"
-mssql-legacy-mcp-stdio = "mssql_legacy_mcp.stdio:run"
+mssql-compact-mcp = "mssql_compact_mcp.main:run"
+mssql-compact-mcp-stdio = "mssql_compact_mcp.stdio:run"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]

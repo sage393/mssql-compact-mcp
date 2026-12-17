@@ -93,7 +93,7 @@ class SqlServerRepository:
             "timeout": profile.query_timeout,
             "charset": profile.charset,
             "autocommit": True,
-            "appname": "mssql-legacy-mcp",
+            "appname": "mssql-compact-mcp",
         }
         if profile.encryption is not None:
             kwargs["encryption"] = profile.encryption

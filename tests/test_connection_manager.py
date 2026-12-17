@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from mssql_legacy_mcp.core.connection_manager import ConnectionManager
-from mssql_legacy_mcp.core.errors import (
+from mssql_compact_mcp.core.connection_manager import ConnectionManager
+from mssql_compact_mcp.core.errors import (
     ConnectionNotFoundError,
     ProfileConfigurationError,
 )
-from mssql_legacy_mcp.repositories.sqlserver_repository import SqlServerRepository
+from mssql_compact_mcp.repositories.sqlserver_repository import SqlServerRepository
 
 
 def test_resolves_url_profile(

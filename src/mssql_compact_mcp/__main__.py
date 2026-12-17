@@ -1,4 +1,4 @@
-"""Allow ``python -m mssql_legacy_mcp`` to start the HTTP server."""
+"""Allow ``python -m mssql_compact_mcp`` to start the HTTP server."""
 
 from __future__ import annotations
 

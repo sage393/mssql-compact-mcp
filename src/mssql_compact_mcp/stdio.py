@@ -34,7 +34,7 @@ def create_stdio_server(
 
     _, service = build_service(resolved_settings, settings_factory=factory)
 
-    mcp = FastMCP("mssql-legacy-mcp")
+    mcp = FastMCP("mssql-compact-mcp")
     register_tools(mcp, service)
     return mcp
 
@@ -45,7 +45,7 @@ def run() -> None:
     settings = get_settings()
     configure_logging(settings)
     logger.info(
-        "Starting MSSQL Legacy MCP over stdio (config: %s, log: %s)",
+        "Starting MSSQL Compact MCP over stdio (config: %s, log: %s)",
         settings.db_config_path,
         resolve_log_file(settings),
     )

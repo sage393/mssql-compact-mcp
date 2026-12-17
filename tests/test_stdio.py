@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 from fastmcp import FastMCP
 
-from mssql_legacy_mcp import stdio
-from mssql_legacy_mcp.core.config import Settings
-from mssql_legacy_mcp.stdio import create_stdio_server
+from mssql_compact_mcp import stdio
+from mssql_compact_mcp.core.config import Settings
+from mssql_compact_mcp.stdio import create_stdio_server
 
 EXPECTED_TOOLS = {
     "list_connections",
