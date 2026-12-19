@@ -36,13 +36,14 @@ This is a conceptual/reference implementation focused on read-only exploration a
 ## Install
 
 ```bash
-git clone https://github.com/sage393/mssql_compact_mcp.git
-cd mssql_compact_mcp
+git clone https://github.com/sage393/mssql-compact-mcp.git
+cd mssql-compact-mcp
 uv sync
 ```
 
-The repository directory uses underscores (`mssql_compact_mcp`); the package and
-console scripts use hyphens (`mssql-compact-mcp`).
+The repository, package, and console scripts use hyphens (`mssql-compact-mcp`).
+The importable Python module uses underscores (`mssql_compact_mcp`), because
+Python identifiers cannot contain hyphens.
 
 ## Configuration
 
@@ -283,15 +284,15 @@ let OpenCode start and stop the process itself:
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "mssql_compact": {
+      "mssql-compact-mcp": {
         "type": "local",
         "command": [
           "uv", "run",
           "--no-sync",
-          "--project", "C:\\mssql_compact_mcp",
+          "--project", "C:\\mssql-compact-mcp",
           "mssql-compact-mcp-stdio"
         ],
-        "cwd": "C:\\mssql_compact_mcp",
+        "cwd": "C:\\mssql-compact-mcp",
         "protocol": "legacy",
         "timeout": {
           "startup": 30000,
@@ -306,7 +307,7 @@ let OpenCode start and stop the process itself:
 Or register it from the CLI:
 
 ```bash
-opencode mcp add mssql_compact -- uv run --no-sync --project /path/to/mssql_compact_mcp mssql-compact-mcp-stdio
+opencode mcp add mssql-compact-mcp -- uv run --no-sync --project /path/to/mssql-compact-mcp mssql-compact-mcp-stdio
 ```
 
 Notes:
@@ -334,7 +335,7 @@ To keep using the HTTP server instead, configure a `remote` server:
 {
   "mcp": {
     "servers": {
-      "mssql_compact": {
+      "mssql-compact-mcp": {
         "type": "remote",
         "url": "http://127.0.0.1:8000/mcp",
         "oauth": false,
@@ -352,8 +353,8 @@ The server writes its own diagnostics to a rotating file. By default it is
 
 ```text
 ./mssql-compact-mcp.log
-C:\mssql_compact_mcp\mssql-compact-mcp.log
-C:\ProgramData\mssql_compact_mcp\mssql-compact-mcp.log
+C:\mssql-compact-mcp\mssql-compact-mcp.log
+C:\ProgramData\mssql-compact-mcp\mssql-compact-mcp.log
 ```
 
 Set `LOG_FILE` to use another path, and `LOG_LEVEL` to change verbosity. The
